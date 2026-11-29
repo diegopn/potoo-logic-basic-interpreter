@@ -88,7 +88,7 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           cd release-assets
           sha256sum *.tar.gz *.zip > SHA256SUMS
-          notes="Patch release $tag for the Logic Basic 7.0 interpreter and CLI. Native builds for Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon arm64 macOS. Each archive contains the executable and LICENSE. The standalone CLI handles console text input/output, waits, random values, and program loading. Interactive windows, menus, buttons, graphics, multimedia, printing, persistent memories, and database storage require an embedding host. See README.md for documented limits; SHA256SUMS verifies the archive files. GitHub source snapshots are separate from these binary packages."
+          notes="Release $tag for the Logic Basic 7.0 interpreter and CLI. Native builds for Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon arm64 macOS. Each archive contains the executable and LICENSE. The standalone CLI handles console text input/output, waits, random values, and program loading. Interactive windows, menus, buttons, graphics, multimedia, printing, persistent memories, and database storage require an embedding host. See README.md for documented limits; SHA256SUMS verifies the archive files. GitHub source snapshots are separate from these binary packages."
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" *.tar.gz *.zip SHA256SUMS \
               --repo "$GITHUB_REPOSITORY" \

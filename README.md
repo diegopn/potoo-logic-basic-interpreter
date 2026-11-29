@@ -30,6 +30,21 @@ The available introductory manual mentions a database function named `Entre`, bu
 - [Curso Básico de Logic Basic 7.0, Eleusmário Mariano Rabelo](https://pt.scribd.com/document/420235581/Manual-do-Logic-Basic) — primary reference for the documented language.
 - [Potoo IDE Logic Basic manual](https://diegopn.github.io/potoo-site/manual/logic-basic/) — supplemental reference for using Logic Basic in Potoo IDE.
 
+## Compatibility scope and limits
+
+The compatibility target is the documented Logic Basic 7.0 command language in the primary reference above. The original manual describes a Windows-oriented BASIC programming language. A verified Logic Basic 7.0 runtime or original fixture is not available for differential testing, so undocumented behavior is not presented as confirmed parity.
+
+- `ReorganizaMemoria` compacts internal memory slots according to the manual. This interpreter addresses memories by name, and its snapshot API exposes named values rather than slot numbers; the command therefore has no observable effect through this language/API. The original allocator's internal behavior is unverified.
+- The manual documents zero-based matrix indices and empty contents for unset elements. Matrix allocation has no additional language-level element cap; it is constrained by address space and available memory, and reservation failures are reported at the source line.
+- `Separe` uses one-based Unicode scalar positions. The manual gives character-based examples but does not define Unicode normalization, grapheme clusters, or legacy encodings.
+- The text grid is 27 by 79 cells by default, as documented. Configured dimensions are limited by address-space overflow and available memory, with failed reservations reported as errors. In this implementation `Escreva` advances one row after each command, clips text at the right edge without wrapping, and reports the resulting cursor through `Host`; the manual does not specify those boundary details, so they have not been compared with the original runtime.
+- `Aleatorio` returns an integer in the inclusive range from zero to its argument. The CLI accepts integer maxima through `2^53 - 1` and uses a time/process-seeded generator without a seed command; the original sequence and seeding behavior are not documented. An embedding host can supply deterministic values for tests.
+- Recursive routines use an explicit return stack with no fixed language-level depth limit. The manual confirms recursion but does not specify a maximum depth.
+- The manual confirms the `.LBA` extension and how `AbreBD` chooses a filename, but does not describe its bytes or record encoding. Hosts receive logical records; physical `.LBA` interoperability is unverified.
+- The manual mentions `Entre` as a database-field argument but does not provide a callable signature or argument rules, so this function is not implemented.
+
+See [reference coverage](REFERENCE-COVERAGE.md) for the selected manual, implemented areas, and documented limits.
+
 ## Source example
 
 Save this program in a UTF-8 file named `saudacao.lbc`:
@@ -46,17 +61,56 @@ FimSe
 FimPrograma
 ```
 
+## Development
+
+Use Rust 1.93 or later for local development. Run these commands from the repository root:
+
+```sh
+cargo fmt --all -- --check
+cargo check --locked
+cargo test --locked --all-targets
+```
+
+## License
+
+The available author manual is marked all rights reserved. No authenticated Logic Basic 7.0 executable, source code, or separate license terms were available to this project for verification. This independent Rust project is licensed under GPL-3.0-or-later.
+
+## Support
+
+If this project is useful to you, you can [sponsor its maintainer](https://github.com/sponsors/diegopn).
+
+## Project policies
+
+- [Code of conduct](CODE_OF_CONDUCT.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [GPL-3.0-or-later license](LICENSE)
+
 ## Standalone command-line runner
 
-### Install a release build
+Run a source file by passing its path:
 
-The v0.1.1 release provides native CLI packages for Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon macOS arm64. Download your system's archive and `SHA256SUMS` from the [latest GitHub release](https://github.com/diegopn/potoo-logic-basic-interpreter/releases/latest), then run the matching commands below from the folder containing both files. Each archive contains `potoo-logic-basic` (or `potoo-logic-basic.exe` on Windows) and the repository license. Use the `saudacao.lbc` example documented above, or replace it with your own program.
+```sh
+potoo-logic-basic saudacao.lbc
+```
 
-#### Linux x86_64 GNU
+The runner reads UTF-8 source files, sends text prompts to standard error, reads `EntraTexto` and `Aguarde` key input from standard input, and prints the final text window to standard output. `Mensagem` is written to standard error. File and execution errors include the source line when available. Legacy source encodings are not decoded.
+
+```sh
+potoo-logic-basic --help
+```
+
+`CarregaPrograma` resolves relative paths from the main source file's directory and adds the `.lbc` extension when a path has no extension. The CLI provides console input, messages, key waits, timed waits, random numbers, and program loading. Interactive windows, menus, buttons, graphics, multimedia, printing, persistent memories, and database storage require an embedding host; those operations report an error when unavailable in the CLI.
+
+## Install a prebuilt runner
+
+The v0.2.0 release provides native CLI packages for Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon macOS arm64. Download your system's archive and `SHA256SUMS` from the [latest GitHub release](https://github.com/diegopn/potoo-logic-basic-interpreter/releases/latest), then run the matching commands below from the folder containing both files. Each archive contains `potoo-logic-basic` (or `potoo-logic-basic.exe` on Windows) and the repository license. Use the `saudacao.lbc` example documented above, or replace it with your own program.
+
+### Linux x86_64 GNU
 
 ```sh
 set -euo pipefail
-archive="potoo-logic-basic-interpreter-v0.1.1-x86_64-unknown-linux-gnu.tar.gz"
+archive="potoo-logic-basic-interpreter-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"
 grep -F "  $archive" SHA256SUMS | sha256sum --check -
 tar -xzf "$archive"
 mkdir -p "$HOME/.local/bin"
@@ -67,10 +121,10 @@ potoo-logic-basic saudacao.lbc
 
 To keep the command available in new Linux sessions, add the `export PATH="$HOME/.local/bin:$PATH"` line to your shell profile.
 
-#### Windows x86_64 MSVC (PowerShell)
+### Windows x86_64 MSVC (PowerShell)
 
 ```powershell
-$archive = "potoo-logic-basic-interpreter-v0.1.1-x86_64-pc-windows-msvc.zip"
+$archive = "potoo-logic-basic-interpreter-v0.2.0-x86_64-pc-windows-msvc.zip"
 $line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("  $archive") } | Select-Object -First 1
 if (-not $line) { throw "No SHA256SUMS entry found for $archive" }
 $expected = ($line -split '\s+')[0]
@@ -79,17 +133,17 @@ if ($actual -ne $expected) { throw "SHA-256 mismatch for $archive" }
 $installDir = Join-Path $env:USERPROFILE ".local\bin"
 New-Item -ItemType Directory -Force $installDir | Out-Null
 Expand-Archive -LiteralPath $archive -DestinationPath $installDir
-$exe = Join-Path $installDir "potoo-logic-basic-interpreter-v0.1.1-x86_64-pc-windows-msvc\potoo-logic-basic.exe"
+$exe = Join-Path $installDir "potoo-logic-basic-interpreter-v0.2.0-x86_64-pc-windows-msvc\potoo-logic-basic.exe"
 & $exe .\saudacao.lbc
 ```
 
-To run `potoo-logic-basic.exe` from any folder, add `$env:USERPROFILE\.local\bin\potoo-logic-basic-interpreter-v0.1.1-x86_64-pc-windows-msvc` to your user `Path` environment variable in Windows Settings.
+To run `potoo-logic-basic.exe` from any folder, add `$env:USERPROFILE\.local\bin\potoo-logic-basic-interpreter-v0.2.0-x86_64-pc-windows-msvc` to your user `Path` environment variable in Windows Settings.
 
-#### Intel macOS x86_64
+### Intel macOS x86_64
 
 ```sh
 set -euo pipefail
-archive="potoo-logic-basic-interpreter-v0.1.1-x86_64-apple-darwin.tar.gz"
+archive="potoo-logic-basic-interpreter-v0.2.0-x86_64-apple-darwin.tar.gz"
 grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
 tar -xzf "$archive"
 mkdir -p "$HOME/.local/bin"
@@ -98,11 +152,11 @@ export PATH="$HOME/.local/bin:$PATH"
 potoo-logic-basic saudacao.lbc
 ```
 
-#### Apple silicon macOS arm64
+### Apple silicon macOS arm64
 
 ```sh
 set -euo pipefail
-archive="potoo-logic-basic-interpreter-v0.1.1-aarch64-apple-darwin.tar.gz"
+archive="potoo-logic-basic-interpreter-v0.2.0-aarch64-apple-darwin.tar.gz"
 grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
 tar -xzf "$archive"
 mkdir -p "$HOME/.local/bin"
@@ -113,7 +167,7 @@ potoo-logic-basic saudacao.lbc
 
 On macOS, add the `export PATH="$HOME/.local/bin:$PATH"` line to `~/.zprofile` to keep the command available in future sessions.
 
-### Build and install from source
+## Install from source
 
 Install [Rust and Cargo](https://www.rust-lang.org/tools/install) first. This project requires Rust 1.93 or newer.
 
@@ -132,22 +186,6 @@ cargo build --release --locked --bin potoo-logic-basic
 ```
 
 The executable is written to `target/release/` (`potoo-logic-basic.exe` on Windows).
-
-## Use the command-line runner
-
-Run a source file by passing its path:
-
-```sh
-potoo-logic-basic saudacao.lbc
-```
-
-The runner reads UTF-8 source files, sends text prompts to standard error, reads `EntraTexto` and `Aguarde` key input from standard input, and prints the final text window to standard output. `Mensagem` is written to standard error. File and execution errors include the source line when available. Legacy source encodings are not decoded.
-
-```sh
-potoo-logic-basic --help
-```
-
-`CarregaPrograma` resolves relative paths from the main source file's directory and adds the `.lbc` extension when a path has no extension. The CLI provides console input, messages, key waits, timed waits, random numbers, and program loading. Interactive windows, menus, buttons, graphics, multimedia, printing, persistent memories, and database storage require an embedding host; those operations report an error when unavailable in the CLI.
 
 ## Use as a Rust library
 
@@ -196,41 +234,3 @@ FimPrograma
 For IDE integration, implement the public `Host` trait and call `run_with_host(source, &mut host)`. Host requests are typed operations carrying ordered arguments, block rows, and the current `Window`. Implement only the capabilities available in the embedding application. The trait also provides callbacks for text-grid changes and execution checkpoints, plus methods for memory snapshots, loaded programs, and logical database records. Unsupported capabilities return source-located execution errors. `FimJanela` returns `None`; normal completion and `FimPrograma` return the final window.
 
 Visual, media, printing, memory snapshot, and database storage operations are sent to the embedding host as typed requests. The CLI focuses on text input and output; physical `.LBA` database file compatibility is not claimed.
-
-## Compatibility scope and limits
-
-The compatibility target is the documented Logic Basic 7.0 command language in the primary reference above. The original manual describes a Windows-oriented BASIC programming language. A verified Logic Basic 7.0 runtime or original fixture is not available for differential testing, so undocumented behavior is not presented as confirmed parity.
-
-- `ReorganizaMemoria` compacts internal memory slots according to the manual. This interpreter addresses memories by name, and its snapshot API exposes named values rather than slot numbers; the command therefore has no observable effect through this language/API. The original allocator's internal behavior is unverified.
-- The manual documents zero-based matrix indices and empty contents for unset elements. Matrix allocation has no additional language-level element cap; it is constrained by address space and available memory, and reservation failures are reported at the source line.
-- `Separe` uses one-based Unicode scalar positions. The manual gives character-based examples but does not define Unicode normalization, grapheme clusters, or legacy encodings.
-- The text grid is 27 by 79 cells by default, as documented. Configured dimensions are limited by address-space overflow and available memory, with failed reservations reported as errors. In this implementation `Escreva` advances one row after each command, clips text at the right edge without wrapping, and reports the resulting cursor through `Host`; the manual does not specify those boundary details, so they have not been compared with the original runtime.
-- `Aleatorio` returns an integer in the inclusive range from zero to its argument. The CLI accepts integer maxima through `2^53 - 1` and uses a time/process-seeded generator without a seed command; the original sequence and seeding behavior are not documented. An embedding host can supply deterministic values for tests.
-- Recursive routines use an explicit return stack with no fixed language-level depth limit. The manual confirms recursion but does not specify a maximum depth.
-- The manual confirms the `.LBA` extension and how `AbreBD` chooses a filename, but does not describe its bytes or record encoding. Hosts receive logical records; physical `.LBA` interoperability is unverified.
-- The manual mentions `Entre` as a database-field argument but does not provide a callable signature or argument rules, so this function is not implemented.
-
-See [reference coverage](REFERENCE-COVERAGE.md) for the selected manual, implemented areas, and documented limits.
-
-## Development
-
-Format, check, and test the project with:
-
-```sh
-cargo fmt --all -- --check
-cargo check --locked
-cargo test --locked
-```
-
-## Support
-
-If this project is useful to you, you can [sponsor its maintainer](https://github.com/sponsors/diegopn).
-
-## License and project policies
-
-The available author manual is marked all rights reserved. No authenticated Logic Basic 7.0 executable, source code, or separate license terms were available to this project for verification. This independent Rust project is licensed under GPL-3.0-or-later.
-
-- [Code of conduct](CODE_OF_CONDUCT.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
-- [GPL-3.0-or-later license](LICENSE)
