@@ -231,6 +231,7 @@ pub(crate) fn parse(source: &str) -> Result<Vec<Statement>, Error> {
         let error = |message| Error::new(line, message);
         let mut parser = Parser { tokens };
         let name = parser.name().map_err(error)?;
+        let known_host_operation = host_operation(&name);
         if name == "BD" && !header {
             return Err(error("BD definitions belong in the program header".into()));
         }
@@ -584,7 +585,8 @@ pub(crate) fn parse(source: &str) -> Result<Vec<Statement>, Error> {
                 Command::ArrayAssign(name, index, value)
             }
             _ if memories.contains(&name) => parser.assignment(name, &memories).map_err(error)?,
-            _ if let Some(operation) = host_operation(&name) => {
+            _ if known_host_operation.is_some() => {
+                let operation = known_host_operation.expect("host operation mapping");
                 if operation == Operation::Background {
                     if !parser.take(Token::Symbol("=")) {
                         return Err(error("Fundo requires = before its image path".into()));
