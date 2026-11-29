@@ -310,6 +310,18 @@ fn separe_counts_accented_text_by_character_not_utf8_byte() {
 }
 
 #[test]
+fn separe_preserves_multibyte_text_with_and_without_explicit_length() {
+    let window = run(
+        "Memoria Parte, Resto\nParte = Separe \"açã🙂\", 2, 2\nResto = Separe \"açã🙂\", 4\nEscreva Parte, \"|\", Resto\nFimPrograma",
+        |_, _| unreachable!("program does not request input"),
+    )
+    .unwrap()
+    .unwrap();
+
+    assert_eq!(cell_text(&window, 0, 79), "çã|🙂");
+}
+
+#[test]
 fn string_builtins_join_slice_align_and_format_values() {
     let window = run(
         "Memoria Junto, Parte, Resto, Direita, Esquerda, Formatado\nJunto = Unir \"Logic\", \" Basic\"\nParte = Separe Junto, 7, 5\nResto = Separe Junto, 7\nDireita = Alinha \"oi\", 4, DIR\nEsquerda = Alinha \"oi\", 4, ESQ\nFormatado = Formata 7, \"000\"\nEscreva Parte, \"|\", Resto, \"|\", Direita, \"|\", Esquerda, \"|\", Formatado\nFimPrograma",

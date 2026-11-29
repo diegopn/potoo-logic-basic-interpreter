@@ -1392,7 +1392,7 @@ fn evaluate_builtin(
             if !(2..=3).contains(&values.len()) {
                 return Err("Separe expects text, start position, and optional length".into());
             }
-            let characters: Vec<_> = values[0].text().chars().collect();
+            let text = values[0].text();
             let start = integer_value(&values[1], "Separe start")?;
             if start < 1 {
                 return Err("Separe positions start at 1".into());
@@ -1403,14 +1403,19 @@ fn evaluate_builtin(
                 .get(2)
                 .map(|value| integer_value(value, "Separe length"))
                 .transpose()?
-                .unwrap_or_else(|| characters.len() as i64);
-            if length < 0 {
-                return Err("Separe length cannot be negative".into());
-            }
-            let length =
-                usize::try_from(length).map_err(|_| "Separe length is out of range".to_owned())?;
-            let text = characters.into_iter().skip(start).take(length).collect();
-            Ok(Value::Text(text))
+                .map(|length| {
+                    if length < 0 {
+                        return Err("Separe length cannot be negative".to_owned());
+                    }
+                    usize::try_from(length).map_err(|_| "Separe length is out of range".to_owned())
+                })
+                .transpose()?;
+            Ok(Value::Text(
+                text.chars()
+                    .skip(start)
+                    .take(length.unwrap_or(usize::MAX))
+                    .collect(),
+            ))
         }
         "ALINHA" => {
             if values.len() != 3 {
