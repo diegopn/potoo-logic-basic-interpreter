@@ -19,7 +19,16 @@
   <img alt="CLI" src="https://img.shields.io/badge/CLI-6A4C93?style=for-the-badge">
 </p>
 
-Originally developed as part of the Potoo IDE project, this interpreter is an independent Rust software package intended to be distributed separately from the IDE. It can be embedded as a library in other Rust projects or run as a standalone command-line tool on Linux, macOS, and Windows.
+Run documented Logic Basic 7.0 programs from a standalone CLI or embed them in a Rust application.
+
+**Key features**
+
+- Read UTF-8 .lbc source and load relative programs from the command line.
+- Use named memories, matrices, expressions, routines, loops, and recursion.
+- Handle console text input/output, messages, waits, and random values in the CLI.
+- Route interface, graphics, multimedia, memory, and database requests through typed Host operations.
+- Supply deterministic random values and other runtime services from an embedding host.
+
 
 Logic Basic 7.0 is a beginner-oriented BASIC programming language. This project targets the command language documented in the 7.0 manual; it does not claim compatibility with other releases or configurable profiles. Visual and environment-dependent operations are exposed as typed `Host` requests for an embedding application to implement.
 
