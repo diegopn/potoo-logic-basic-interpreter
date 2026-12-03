@@ -80,21 +80,6 @@ cargo check --locked
 cargo test --locked --all-targets
 ```
 
-## License
-
-The available author manual is marked all rights reserved. No authenticated Logic Basic 7.0 executable, source code, or separate license terms were available to this project for verification. This independent Rust project is licensed under GPL-3.0-or-later.
-
-## Support
-
-If this project is useful to you, you can [sponsor its maintainer](https://github.com/sponsors/diegopn).
-
-## Project policies
-
-- [Code of conduct](CODE_OF_CONDUCT.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
-- [GPL-3.0-or-later license](LICENSE)
-
 ## Standalone command-line runner
 
 Run a source file by passing its path:
@@ -243,3 +228,29 @@ FimPrograma
 For IDE integration, implement the public `Host` trait and call `run_with_host(source, &mut host)`. Host requests are typed operations carrying ordered arguments, block rows, and the current `Window`. Implement only the capabilities available in the embedding application. The trait also provides callbacks for text-grid changes and execution checkpoints, plus methods for memory snapshots, loaded programs, and logical database records. Unsupported capabilities return source-located execution errors. `FimJanela` returns `None`; normal completion and `FimPrograma` return the final window.
 
 Visual, media, printing, memory snapshot, and database storage operations are sent to the embedding host as typed requests. The CLI focuses on text input and output; physical `.LBA` database file compatibility is not claimed.
+
+## License
+
+The available author manual is marked all rights reserved. No authenticated Logic Basic 7.0 executable, source code, or separate license terms were available to this project for verification. This independent Rust project is licensed under GPL-3.0-or-later.
+
+## Support
+
+If this interpreter is useful in your work, you can support its continued development:
+
+<p align="left">
+  <a href="https://github.com/sponsors/diegopn"><img alt="Become a sponsor" src="https://img.shields.io/badge/Become_a_sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a>
+</p>
+
+## Project policies
+
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security Policy](SECURITY.md)
+
+## DOI and citation
+
+No Figshare DOI is assigned for this project. Use the repository's [main branch](https://github.com/diegopn/potoo-logic-basic-interpreter/tree/main) as the source.
+
+Suggested reference (ABNT NBR 6023:2018):
+
+> NASCIMENTO, Diego Pereira do. *Logic Basic Interpreter*. 2026. Programa de computador. Disponível em: https://github.com/diegopn/potoo-logic-basic-interpreter/tree/main. Acesso em: 3 dez. 2026.
