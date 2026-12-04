@@ -6,13 +6,25 @@ enum Token<'source> {
     Symbol(&'source str),
 }
 
+fn trim_source_start(source: &str) -> &str {
+    if source
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_whitespace)
+    {
+        source.trim_ascii_start().trim_start()
+    } else {
+        source.trim_start()
+    }
+}
+
 fn tokenize(source: &str) -> Result<Vec<(usize, Vec<Token<'_>>)>, Error> {
     let mut commands = Vec::new();
     for (index, mut text) in source.trim_start_matches('\u{feff}').lines().enumerate() {
         let line = index + 1;
         let mut tokens = Vec::new();
         loop {
-            text = text.trim_start();
+            text = trim_source_start(text);
             let Some(character) = text.chars().next() else {
                 break;
             };
