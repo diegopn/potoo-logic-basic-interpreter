@@ -22,7 +22,21 @@ fn quoted_text<'source>(
     source: &'source str,
     line: usize,
 ) -> Result<(Token<'source>, &'source str), Error> {
-    let Some(end) = source[1..].find('"') else {
+    let mut characters = source[1..].char_indices();
+    let mut end = None;
+    while let Some((offset, character)) = characters.next() {
+        match character {
+            '\\' => {
+                characters.next();
+            }
+            '"' => {
+                end = Some(offset);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let Some(end) = end else {
         return Err(Error::new(line, "unterminated quoted text".into()));
     };
     Ok((Token::Text(&source[1..end + 1]), &source[end + 2..]))
@@ -50,10 +64,36 @@ fn symbol_token(source: &str, character: char) -> (Token<'_>, &str) {
     (Token::Symbol(symbol), &source[symbol.len()..])
 }
 
-fn tokenize(source: &str) -> Result<Vec<(usize, Vec<Token<'_>>)>, Error> {
+fn scan_line_offsets(source: &str) -> Vec<usize> {
+    let bom_length = source.len() - source.trim_start_matches('\u{feff}').len();
+    let mut offsets = vec![bom_length];
+    for (index, byte) in source[bom_length..].bytes().enumerate() {
+        if byte == b'\n' {
+            offsets.push(bom_length + index + 1);
+        }
+    }
+    if offsets.last().copied() != Some(source.len()) {
+        offsets.push(source.len());
+    }
+    offsets
+}
+
+fn scan_tokens<'source>(
+    source: &'source str,
+    line_offsets: &[usize],
+) -> Result<Vec<(usize, Vec<Token<'source>>)>, Error> {
     let mut commands = Vec::new();
-    for (index, mut text) in source.trim_start_matches('\u{feff}').lines().enumerate() {
+    for index in 0..line_offsets.len().saturating_sub(1) {
         let line = index + 1;
+        let start = line_offsets[index];
+        let mut end = line_offsets[index + 1];
+        if end > start && source.as_bytes()[end - 1] == b'\n' {
+            end -= 1;
+            if end > start && source.as_bytes()[end - 1] == b'\r' {
+                end -= 1;
+            }
+        }
+        let mut text = &source[start..end];
         let mut tokens = Vec::new();
         loop {
             text = trim_source_start(text);
@@ -95,6 +135,11 @@ fn tokenize(source: &str) -> Result<Vec<(usize, Vec<Token<'_>>)>, Error> {
         }
     }
     Ok(commands)
+}
+
+fn tokenize(source: &str) -> Result<Vec<(usize, Vec<Token<'_>>)>, Error> {
+    let line_offsets = scan_line_offsets(source);
+    scan_tokens(source, &line_offsets)
 }
 
 pub(crate) fn parse(source: &str) -> Result<Vec<Statement>, Error> {

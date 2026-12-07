@@ -188,6 +188,19 @@ FimPrograma"#,
 }
 
 #[test]
+fn escaped_quotes_and_unicode_text_are_preserved() {
+    let window = run(
+        r#"Escreva "ação \"café\" 🙂\nova"
+FimPrograma"#,
+        |_, _| unreachable!("program does not request input"),
+    )
+    .unwrap()
+    .unwrap();
+
+    assert_eq!(cell_text(&window, 0, 79), r#"ação \"café\" 🙂\nova"#);
+}
+
+#[test]
 fn unicode_before_invalid_host_arguments_keeps_the_source_line_and_skips_host_calls() {
     let mut host = TestHost::default();
     let error = run_with_host(
