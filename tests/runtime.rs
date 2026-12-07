@@ -169,6 +169,39 @@ fn documented_text_grid_coordinates_and_argument_joining_are_preserved() {
 }
 
 #[test]
+fn unicode_text_and_backslashes_are_preserved_in_memory_and_output() {
+    let window = run(
+        r#"Memoria Caminho, Texto
+Caminho = "C:\nova\linha\café🙂.txt"
+Texto = "ação🙂"
+Escreva Caminho, "|", Texto
+FimPrograma"#,
+        |_, _| unreachable!("program does not request input"),
+    )
+    .unwrap()
+    .unwrap();
+
+    assert_eq!(
+        cell_text(&window, 0, 79),
+        r#"C:\nova\linha\café🙂.txt|ação🙂"#
+    );
+}
+
+#[test]
+fn unicode_before_invalid_host_arguments_keeps_the_source_line_and_skips_host_calls() {
+    let mut host = TestHost::default();
+    let error = run_with_host(
+        "Escreva \"ação🙂\"\nComponente \"Texto.Nome\"\nFimPrograma",
+        &mut host,
+    )
+    .unwrap_err();
+
+    assert_eq!(error.line(), 2);
+    assert!(error.to_string().contains("invalid number of arguments"));
+    assert!(host.requests.is_empty());
+}
+
+#[test]
 fn text_grid_advances_after_each_write_and_clips_at_the_row_boundary() {
     let mut host = TestHost::default();
     let window = run_with_host(

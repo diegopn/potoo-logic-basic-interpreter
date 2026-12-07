@@ -18,6 +18,38 @@ fn trim_source_start(source: &str) -> &str {
     }
 }
 
+fn quoted_text<'source>(
+    source: &'source str,
+    line: usize,
+) -> Result<(Token<'source>, &'source str), Error> {
+    let Some(end) = source[1..].find('"') else {
+        return Err(Error::new(line, "unterminated quoted text".into()));
+    };
+    Ok((Token::Text(&source[1..end + 1]), &source[end + 2..]))
+}
+
+fn identifier_token(source: &str) -> (Token<'_>, &str) {
+    let end = source
+        .find(|character: char| !character.is_ascii_alphanumeric() && character != '_')
+        .unwrap_or(source.len());
+    (Token::Name(&source[..end]), &source[end..])
+}
+
+fn digits_token(source: &str) -> (Token<'_>, &str) {
+    let end = source
+        .find(|character: char| !character.is_ascii_digit())
+        .unwrap_or(source.len());
+    (Token::Digits(&source[..end]), &source[end..])
+}
+
+fn symbol_token(source: &str, character: char) -> (Token<'_>, &str) {
+    let symbol = ["++", "--", "+=", "-=", "<=", ">=", "<>"]
+        .into_iter()
+        .find(|operator| source.starts_with(operator))
+        .unwrap_or(&source[..character.len_utf8()]);
+    (Token::Symbol(symbol), &source[symbol.len()..])
+}
+
 fn tokenize(source: &str) -> Result<Vec<(usize, Vec<Token<'_>>)>, Error> {
     let mut commands = Vec::new();
     for (index, mut text) in source.trim_start_matches('\u{feff}').lines().enumerate() {
@@ -37,35 +69,24 @@ fn tokenize(source: &str) -> Result<Vec<(usize, Vec<Token<'_>>)>, Error> {
                     text = &text[1..];
                 }
                 '"' => {
-                    let Some(end) = text[1..].find('"') else {
-                        return Err(Error::new(line, "unterminated quoted text".into()));
-                    };
-                    tokens.push(Token::Text(&text[1..end + 1]));
-                    text = &text[end + 2..];
+                    let (token, rest) = quoted_text(text, line)?;
+                    tokens.push(token);
+                    text = rest;
                 }
                 first if first.is_ascii_alphabetic() || first == '_' => {
-                    let end = text
-                        .find(|character: char| {
-                            !character.is_ascii_alphanumeric() && character != '_'
-                        })
-                        .unwrap_or(text.len());
-                    tokens.push(Token::Name(&text[..end]));
-                    text = &text[end..];
+                    let (token, rest) = identifier_token(text);
+                    tokens.push(token);
+                    text = rest;
                 }
                 first if first.is_ascii_digit() => {
-                    let end = text
-                        .find(|character: char| !character.is_ascii_digit())
-                        .unwrap_or(text.len());
-                    tokens.push(Token::Digits(&text[..end]));
-                    text = &text[end..];
+                    let (token, rest) = digits_token(text);
+                    tokens.push(token);
+                    text = rest;
                 }
                 _ => {
-                    let symbol = ["++", "--", "+=", "-=", "<=", ">=", "<>"]
-                        .into_iter()
-                        .find(|operator| text.starts_with(operator))
-                        .unwrap_or(&text[..character.len_utf8()]);
-                    tokens.push(Token::Symbol(symbol));
-                    text = &text[symbol.len()..];
+                    let (token, rest) = symbol_token(text, character);
+                    tokens.push(token);
+                    text = rest;
                 }
             }
         }
