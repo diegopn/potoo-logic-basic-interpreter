@@ -23,7 +23,10 @@ mod implementation {
     use super::*;
 
     include!("implementation/api.rs");
-    include!("implementation/execution.rs");
+    mod execution;
+    use execution::{
+        blank_record, build_record, close_open_databases, execute_program, normalize_record,
+    };
     include!("implementation/database.rs");
     include!("implementation/evaluation.rs");
 }

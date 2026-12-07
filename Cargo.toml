@@ -8,6 +8,9 @@ repository = "https://github.com/diegopn/potoo-logic-basic-interpreter"
 readme = "README.md"
 description = "An independent Rust interpreter for the Logic Basic programming language."
 
+[profile.release]
+strip = "symbols"
+
 [lib]
 path = "src/lib.rs"
 

@@ -1,5 +1,47 @@
 type Memories = HashMap<String, Value>;
 
+fn evaluate_operand_text<'a>(
+    operand: &'a Operand,
+    memories: &'a Memories,
+    databases: &Databases,
+    host: &mut dyn Host,
+    window: &Window,
+) -> Result<std::borrow::Cow<'a, str>, String> {
+    match &operand.value {
+        syntax::Atom::Literal(value) => Ok(value_text(value)),
+        syntax::Atom::Memory(name) => memories
+            .get(name)
+            .map(value_text)
+            .ok_or_else(|| format!("unknown memory {name}")),
+        syntax::Atom::IndexedMemory(name, index) => {
+            let index = evaluate(index, memories, databases, host, window)?.index()?;
+            match memories.get(name) {
+                Some(Value::Array(items)) => match items.get(index) {
+                    Some(Some(value)) => Ok(value_text(value)),
+                    Some(None) => Ok(std::borrow::Cow::Borrowed("")),
+                    None => Err(format!("array index {index} is out of range")),
+                },
+                Some(_) => Err(format!("{name} is not an array memory")),
+                None => Err(format!("unknown array memory {name}")),
+            }
+        }
+        _ => evaluate_operand(operand, memories, databases, host, window)
+            .map(|value| std::borrow::Cow::Owned(value.text())),
+    }
+}
+
+fn value_text(value: &Value) -> std::borrow::Cow<'_, str> {
+    match value {
+        Value::Text(text) | Value::Object(text) | Value::Sound(text) => {
+            std::borrow::Cow::Borrowed(text)
+        }
+        Value::Logic(true) => std::borrow::Cow::Borrowed("SIM"),
+        Value::Logic(false) => std::borrow::Cow::Borrowed("NAO"),
+        Value::Array(_) => std::borrow::Cow::Borrowed("[matriz]"),
+        _ => std::borrow::Cow::Owned(value.text()),
+    }
+}
+
 fn evaluate_operand(
     operand: &Operand,
     memories: &Memories,
