@@ -85,10 +85,17 @@ impl Window {
         Ok(())
     }
 
-    pub(crate) fn write(&mut self, text: &str) {
+    pub(crate) fn write<'a>(&mut self, texts: impl IntoIterator<Item = &'a str>) {
         if let Some(row) = self.cells.get_mut(self.row) {
-            for (cell, character) in row[self.column..].iter_mut().zip(text.chars()) {
-                *cell = character;
+            let mut column = self.column;
+            for text in texts {
+                for (cell, character) in row[column..].iter_mut().zip(text.chars()) {
+                    *cell = character;
+                    column += 1;
+                }
+                if column == row.len() {
+                    break;
+                }
             }
             self.row += 1;
         }
