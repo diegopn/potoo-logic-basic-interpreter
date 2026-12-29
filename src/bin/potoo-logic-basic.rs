@@ -1,12 +1,18 @@
 #![forbid(unsafe_code)]
 
+mod storage;
+
+use std::collections::HashMap;
 use std::error::Error;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use potoo_logic_basic_interpreter::{Host, HostValue, Operation, Request, run_with_host};
+use chrono::Local;
+use potoo_logic_basic_interpreter::{
+    Host, HostValue, Operation, Records, Request, Snapshot, run_with_host,
+};
 
 const USAGE: &str = "Usage: potoo-logic-basic <program.lbc>";
 
@@ -52,6 +58,7 @@ fn execute(path: &Path) -> Result<(), Box<dyn Error>> {
 struct ConsoleHost {
     random_state: u64,
     program_directory: PathBuf,
+    databases: HashMap<PathBuf, Vec<(String, usize)>>,
 }
 
 impl ConsoleHost {
@@ -62,7 +69,26 @@ impl ConsoleHost {
         Self {
             random_state: time_seed ^ u64::from(std::process::id()),
             program_directory,
+            databases: HashMap::new(),
         }
+    }
+
+    fn storage_path(&self, path: &str) -> PathBuf {
+        self.program_directory.join(path)
+    }
+
+    fn database_path(&self, directory: &str, file: &str) -> io::Result<PathBuf> {
+        let path = self.storage_path(directory).join(file);
+        let parent = path.parent().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "database needs a parent directory",
+            )
+        })?;
+        let name = path.file_name().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "database needs a filename")
+        })?;
+        Ok(std::fs::canonicalize(parent)?.join(name))
     }
 
     fn next_random(&mut self) -> u64 {
@@ -72,6 +98,24 @@ impl ConsoleHost {
         state ^= state >> 27;
         self.random_state = state;
         state.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+
+    fn reserved_color(name: &str) -> Option<HostValue> {
+        let (red, green, blue) = match name {
+            "AZUL" => (0, 0, 255),
+            "VERMELHO" => (255, 0, 0),
+            "VERDE" => (0, 255, 0),
+            "AMARELO" => (255, 255, 0),
+            "AZULCLARO" => (128, 128, 255),
+            "AZULESCURO" => (0, 0, 128),
+            "VERMELHOESCURO" => (128, 0, 0),
+            "VERDEESCURO" => (0, 128, 0),
+            "AMARELOESCURO" => (128, 128, 0),
+            "PRETO" => (0, 0, 0),
+            "BRANCO" => (255, 255, 255),
+            _ => return None,
+        };
+        Some(HostValue::Color(red, green, blue))
     }
 
     fn random_below(&mut self, upper: u64) -> u64 {
@@ -155,6 +199,34 @@ impl Host for ConsoleHost {
                 }
                 Ok(None)
             }
+            Operation::Date => Ok(Some(HostValue::Text(
+                Local::now().format("%d/%m/%Y").to_string(),
+            ))),
+            Operation::Time => Ok(Some(HostValue::Text(
+                Local::now().format("%H:%M:%S").to_string(),
+            ))),
+            Operation::ReservedMemory => {
+                let Some(HostValue::Text(name)) =
+                    request.arguments.first().map(|argument| &argument.value)
+                else {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "reserved memory requires a name",
+                    ));
+                };
+                if name == "PASTAPROGRAMA" {
+                    let directory = std::path::absolute(&self.program_directory)?;
+                    return Ok(Some(HostValue::Text(
+                        directory.to_string_lossy().into_owned(),
+                    )));
+                }
+                Self::reserved_color(name).map(Some).ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        format!("reserved memory {name} requires a host implementation"),
+                    )
+                })
+            }
             Operation::Random => {
                 let Some(HostValue::Number(maximum)) =
                     request.arguments.first().map(|argument| &argument.value)
@@ -183,6 +255,62 @@ impl Host for ConsoleHost {
                 format!("{operation:?} requires a host implementation"),
             )),
         }
+    }
+
+    fn save_memories(&mut self, path: &str, snapshot: &Snapshot) -> io::Result<()> {
+        storage::write(&self.storage_path(path), snapshot)
+    }
+
+    fn load_memories(&mut self, path: &str) -> io::Result<Option<Snapshot>> {
+        storage::read(&self.storage_path(path))
+    }
+
+    fn open_database(
+        &mut self,
+        directory: &str,
+        file: &str,
+        fields: &[(String, usize)],
+    ) -> io::Result<Records> {
+        let path = self.database_path(directory, file)?;
+        if self.databases.contains_key(&path) {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "database already open",
+            ));
+        }
+        let records = match storage::read::<storage::Database>(&path)? {
+            Some(database) if database.fields == fields => database.records,
+            Some(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "database schema differs",
+                ));
+            }
+            None => Vec::new(),
+        };
+        self.databases.insert(path, fields.to_vec());
+        Ok(records)
+    }
+
+    fn save_database(&mut self, directory: &str, file: &str, records: &Records) -> io::Result<()> {
+        let path = self.database_path(directory, file)?;
+        let fields = self
+            .databases
+            .get(&path)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "database is not open"))?;
+        storage::write(
+            &path,
+            &storage::Database {
+                fields: fields.clone(),
+                records: records.clone(),
+            },
+        )
+    }
+
+    fn close_database(&mut self, directory: &str, file: &str) -> io::Result<()> {
+        let path = self.database_path(directory, file)?;
+        self.databases.remove(&path);
+        Ok(())
     }
 
     fn load_program(&mut self, path: &str) -> io::Result<String> {

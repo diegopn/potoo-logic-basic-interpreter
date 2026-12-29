@@ -9,6 +9,7 @@ enum OperandContext {
 
 struct Parser<'tokens, 'source> {
     tokens: &'tokens [Token<'source>],
+    dynamic_memories: bool,
 }
 
 impl<'source> Parser<'_, 'source> {
@@ -112,10 +113,10 @@ impl<'source> Parser<'_, 'source> {
                         "CLIQUEOBJETO" | "CLIQUEBOTAO" => Atom::Literal(Value::Text(name.into())),
                         _ if reserved_value(&upper) => Atom::Reserved(upper),
                         _ if string_constant(&upper) => Atom::Literal(Value::Text(name.to_owned())),
-                        _ if memories.contains(&upper) => Atom::Memory(upper),
                         _ if context == OperandContext::Output && !reserved(&upper) => {
-                            Atom::Literal(Value::Text(name.into()))
+                            Atom::OutputName(upper, name.into())
                         }
+                        _ if memories.contains(&upper) || self.dynamic_memories => Atom::Memory(upper),
                         _ => return Err(format!("unsupported operand or unknown memory: {name}")),
                     }
                 }

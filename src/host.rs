@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 use std::io;
 
+use serde::{Deserialize, Serialize};
+
 use crate::Window;
 
 /// Values are passed by value across the host boundary. Resource keys are
 /// returned by the host when an object or sound is created.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Value {
     Text(String),
     Number(f64),
@@ -44,7 +46,7 @@ impl Value {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Memory {
     Scalar(Value),
     /// `None` marks an unassigned slot; language reads and searches treat it as empty text.
@@ -145,6 +147,11 @@ pub trait Host {
     /// process cancellation, pause, or single-step controls.
     fn checkpoint(&mut self, _line: usize) -> io::Result<()> {
         Ok(())
+    }
+
+    /// Includes the loaded program path when available. The root has no path.
+    fn checkpoint_source(&mut self, _path: Option<&str>, line: usize) -> io::Result<()> {
+        self.checkpoint(line)
     }
 
     fn save_memories(&mut self, _path: &str, _snapshot: &Snapshot) -> io::Result<()> {

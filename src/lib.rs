@@ -6,6 +6,9 @@ mod host;
 mod syntax;
 mod window;
 
+// Bound individual allocations before touching memory reserved by the operating system.
+const MAX_ALLOCATION_ELEMENTS: usize = 1_000_000;
+
 pub use host::{
     Argument as HostArgument, Host, Memory as HostMemory, Operation, Record, Records, Request,
     Snapshot, Value as HostValue,

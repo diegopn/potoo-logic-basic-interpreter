@@ -10,6 +10,38 @@ mod records;
 pub(super) use cleanup::close_open_databases;
 pub(super) use records::{blank_record, build_record, normalize_record};
 
+const MAX_LOADED_PROGRAM_DEPTH: usize = 64;
+
+enum ProgramSource<'a> {
+    Root(&'a [syntax::Statement]),
+    Loaded {
+        path: String,
+        statements: Vec<syntax::Statement>,
+    },
+}
+
+impl ProgramSource<'_> {
+    fn statements(&self) -> &[syntax::Statement] {
+        match self {
+            Self::Root(statements) => statements,
+            Self::Loaded { statements, .. } => statements,
+        }
+    }
+
+    fn path(&self) -> Option<&str> {
+        match self {
+            Self::Root(_) => None,
+            Self::Loaded { path, .. } => Some(path),
+        }
+    }
+}
+
+struct ProgramFrame<'a> {
+    source: ProgramSource<'a>,
+    current: usize,
+    returns: Vec<usize>,
+}
+
 struct State<'a> {
     host: &'a mut dyn Host,
     window: &'a mut Window,
@@ -30,9 +62,18 @@ pub(super) fn execute_program(
         memories,
         databases,
     };
-    let mut current = 0;
-    let mut returns = Vec::new();
-    while let Some(statement) = program.get(current) {
+    let mut frames = vec![ProgramFrame {
+        source: ProgramSource::Root(program),
+        current: 0,
+        returns: Vec::new(),
+    }];
+    while !frames.is_empty() {
+        let depth = frames.len();
+        let frame = frames.last_mut().expect("an active program frame exists");
+        let Some(statement) = frame.source.statements().get(frame.current) else {
+            frames.pop();
+            continue;
+        };
         let line = statement.line;
         let error = |message| Error {
             line,
@@ -41,9 +82,9 @@ pub(super) fn execute_program(
         };
         state
             .host
-            .checkpoint(line)
+            .checkpoint_source(frame.source.path(), line)
             .map_err(|cause| Error::from_io(line, "execution checkpoint", cause))?;
-        current += 1;
+        frame.current += 1;
         match &statement.command {
             Command::Declare(..)
             | Command::Assign(..)
@@ -70,6 +111,11 @@ pub(super) fn execute_program(
                 persistence::execute(&statement.command, line, &mut state)?
             }
             Command::LoadProgram(path) => {
+                if depth >= MAX_LOADED_PROGRAM_DEPTH {
+                    return Err(error(
+                        "CarregaPrograma: limite de aninhamento excedido".into(),
+                    ));
+                }
                 let path = evaluate_operand_text(
                     path,
                     &*state.memories,
@@ -83,17 +129,17 @@ pub(super) fn execute_program(
                     .host
                     .load_program(&path)
                     .map_err(|cause| Error::from_io(line, "CarregaPrograma", cause))?;
-                let loaded = syntax::parse(&source)
-                    .map_err(|cause| error(format!("CarregaPrograma: {cause}")))?;
-                if !execute_program(
-                    &loaded,
-                    &mut *state.host,
-                    &mut *state.window,
-                    &mut *state.memories,
-                    &mut *state.databases,
-                )? {
-                    return Ok(false);
-                }
+                let loaded =
+                    syntax::parse_with_memories(&source, state.memories.keys().cloned().collect())
+                        .map_err(|cause| error(format!("CarregaPrograma: {cause}")))?;
+                frames.push(ProgramFrame {
+                    source: ProgramSource::Loaded {
+                        path,
+                        statements: loaded,
+                    },
+                    current: 0,
+                    returns: Vec::new(),
+                });
             }
             Command::If(condition, otherwise) => {
                 if !check(
@@ -105,21 +151,24 @@ pub(super) fn execute_program(
                 )
                 .map_err(error)?
                 {
-                    current = *otherwise;
+                    frame.current = *otherwise;
                 }
             }
-            Command::Jump(destination) => current = *destination,
+            Command::Jump(destination) => frame.current = *destination,
             Command::Call(destination) => {
-                returns.push(current);
-                current = *destination;
+                frame.returns.push(frame.current);
+                frame.current = *destination;
             }
             Command::RoutineStart => {}
             Command::Return => {
-                current = returns
+                frame.current = frame
+                    .returns
                     .pop()
                     .ok_or_else(|| error("Retorne without an active routine".into()))?;
             }
-            Command::EndProgram => break,
+            Command::EndProgram => {
+                frames.pop();
+            }
             Command::EndWindow => return Ok(false),
         }
     }

@@ -24,10 +24,24 @@ fn quoted_text<'source>(
 ) -> Result<(Token<'source>, &'source str), Error> {
     let mut characters = source[1..].char_indices();
     let mut end = None;
+    let mut inside_escaped_quotes = false;
     while let Some((offset, character)) = characters.next() {
         match character {
             '\\' => {
-                characters.next();
+                if let Some((quote, '"')) = characters.next() {
+                    // A backslash at the end of a Windows path does not escape its closing quote.
+                    if !inside_escaped_quotes
+                        && source[quote + 2..]
+                            .trim_start()
+                            .chars()
+                            .next()
+                            .is_none_or(|next| ",;')+-*/%=<>".contains(next))
+                    {
+                        end = Some(quote);
+                        break;
+                    }
+                    inside_escaped_quotes = !inside_escaped_quotes;
+                }
             }
             '"' => {
                 end = Some(offset);
@@ -143,25 +157,20 @@ fn tokenize(source: &str) -> Result<Vec<(usize, Vec<Token<'_>>)>, Error> {
 }
 
 pub(crate) fn parse(source: &str) -> Result<Vec<Statement>, Error> {
+    parse_with_memories(source, HashSet::new())
+}
+
+pub(crate) fn parse_with_memories(source: &str, mut initial_memories: HashSet<String>) -> Result<Vec<Statement>, Error> {
     let commands = tokenize(source)?;
-    let destinations: HashSet<_> = commands
-        .iter()
-        .filter_map(|(_, tokens)| match tokens.as_slice() {
-            [Token::Name(command), Token::Name(label)]
-                if command.eq_ignore_ascii_case("VaPara") =>
-            {
-                Some(label.to_ascii_uppercase())
-            }
-            _ => None,
-        })
-        .collect();
     let mut statements: Vec<Statement> = Vec::new();
     let mut conditions = Vec::new();
     let mut jumps = Vec::new();
     let mut calls = Vec::new();
     let mut labels = HashMap::new();
     let mut routines = HashMap::new();
-    let mut memories = HashSet::new();
+    let mut memories = std::mem::take(&mut initial_memories);
+    let mut declared_memories = HashSet::new();
+    let mut dynamic_memories = false;
     let mut consumed = HashSet::new();
     let mut declaring = true;
     let mut header = true;
@@ -173,7 +182,7 @@ pub(crate) fn parse(source: &str) -> Result<Vec<Statement>, Error> {
         }
         let line = *line;
         let error = |message| Error::new(line, message);
-        let mut parser = Parser { tokens };
+        let mut parser = Parser { tokens, dynamic_memories };
         let name = parser.name().map_err(error)?;
         let known_host_operation = host_operation(&name);
         if name == "BD" && !header {
@@ -205,9 +214,10 @@ pub(crate) fn parse(source: &str) -> Result<Vec<Statement>, Error> {
                     } else {
                         None
                     };
-                    if reserved(&name) || !memories.insert(name.clone()) {
+                    if reserved(&name) || !declared_memories.insert(name.clone()) {
                         return Err(error(format!("cannot declare memory {name}")));
                     }
+                    memories.insert(name.clone());
                     names.push((name, size));
                     if !parser.take(Token::Symbol(",")) {
                         break;
@@ -304,18 +314,18 @@ pub(crate) fn parse(source: &str) -> Result<Vec<Statement>, Error> {
                     .take(close_index)
                     .skip(command_index + 1)
                 {
-                    let mut row_parser = Parser { tokens: row_tokens };
-                    let memory = row_parser.name().map_err(error)?;
+                    let mut row_parser = Parser { tokens: row_tokens, dynamic_memories };
+                    let memory = row_parser.name().map_err(|message| Error::new(commands[row_index].0, message))?;
                     if !memories.contains(&memory) {
-                        return Err(error(format!("unknown resource memory {memory}")));
+                        return Err(Error::new(commands[row_index].0, format!("unknown resource memory {memory}")));
                     }
                     if !row_parser.take(Token::Symbol("=")) {
-                        return Err(error("resource creation expects memory = path".into()));
+                        return Err(Error::new(commands[row_index].0, "resource creation expects memory = path".into()));
                     }
                     let path = row_parser
                         .operand(OperandContext::Argument, &memories)
-                        .map_err(error)?;
-                    row_parser.end().map_err(error)?;
+                        .map_err(|message| Error::new(commands[row_index].0, message))?;
+                    row_parser.end().map_err(|message| Error::new(commands[row_index].0, message))?;
                     resources.push((memory, path));
                     consumed.insert(row_index);
                 }
@@ -374,7 +384,7 @@ pub(crate) fn parse(source: &str) -> Result<Vec<Statement>, Error> {
                     .take(close_index)
                     .skip(command_index + 1)
                 {
-                    let mut row_parser = Parser { tokens: row_tokens };
+                    let mut row_parser = Parser { tokens: row_tokens, dynamic_memories };
                     let mut row = Vec::new();
                     while !row_parser.tokens.is_empty() {
                         row.push(
@@ -384,6 +394,9 @@ pub(crate) fn parse(source: &str) -> Result<Vec<Statement>, Error> {
                         );
                         if !row_parser.take(Token::Symbol(",")) {
                             break;
+                        }
+                        if row_parser.tokens.is_empty() {
+                            return Err(Error::new(commands[row_index].0, "expected a value after the separator".into()));
                         }
                     }
                     row_parser.end().map_err(error)?;
@@ -520,7 +533,7 @@ pub(crate) fn parse(source: &str) -> Result<Vec<Statement>, Error> {
                 let value = parser.expression(&memories).map_err(error)?;
                 Command::DatabaseFieldAssign(name, field, value)
             }
-            _ if memories.contains(&name) && parser.take(Token::Symbol("(")) => {
+            _ if (memories.contains(&name) || dynamic_memories) && parser.take(Token::Symbol("(")) => {
                 let index = parser.expression(&memories).map_err(error)?;
                 if !parser.take(Token::Symbol(")")) || !parser.take(Token::Symbol("=")) {
                     return Err(error("expected ) = after array index".into()));
@@ -528,7 +541,7 @@ pub(crate) fn parse(source: &str) -> Result<Vec<Statement>, Error> {
                 let value = parser.expression(&memories).map_err(error)?;
                 Command::ArrayAssign(name, index, value)
             }
-            _ if memories.contains(&name) => parser.assignment(name, &memories).map_err(error)?,
+            _ if memories.contains(&name) || (dynamic_memories && matches!(parser.tokens.first(), Some(Token::Symbol("=" | "++" | "--" | "+=" | "-=")))) => parser.assignment(name, &memories).map_err(error)?,
             _ if known_host_operation.is_some() => {
                 let operation = known_host_operation.expect("host operation mapping");
                 if operation == Operation::Background {
@@ -559,7 +572,7 @@ pub(crate) fn parse(source: &str) -> Result<Vec<Statement>, Error> {
                 }
                 Command::RoutineStart
             }
-            _ if !reserved(&name) && parser.tokens.is_empty() && destinations.contains(&name) => {
+            _ if !reserved(&name) && parser.tokens.is_empty() => {
                 declaring = false;
                 if labels.insert(name.clone(), statements.len()).is_some() {
                     return Err(error(format!("duplicate label {name}")));
@@ -572,6 +585,7 @@ pub(crate) fn parse(source: &str) -> Result<Vec<Statement>, Error> {
                 )));
             }
         };
+        if matches!(command, Command::LoadMemories(..) | Command::LoadProgram(..)) { dynamic_memories = true; }
         if matches!(command, Command::RoutineStart) && !main_ended {
             return Err(error("routine definitions belong after FimPrograma".into()));
         }

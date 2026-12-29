@@ -9,6 +9,10 @@ fn evaluate_operand_text<'a>(
 ) -> Result<std::borrow::Cow<'a, str>, String> {
     match &operand.value {
         syntax::Atom::Literal(value) => Ok(value_text(value)),
+        syntax::Atom::OutputName(name, original) => Ok(memories
+            .get(name)
+            .map(value_text)
+            .unwrap_or(std::borrow::Cow::Borrowed(original))),
         syntax::Atom::Memory(name) => memories
             .get(name)
             .map(value_text)
@@ -51,6 +55,10 @@ fn evaluate_operand(
 ) -> Result<Value, String> {
     match &operand.value {
         syntax::Atom::Literal(value) => Ok(value.clone()),
+        syntax::Atom::OutputName(name, original) => Ok(memories
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| Value::Text(original.clone()))),
         syntax::Atom::Memory(name) => memories
             .get(name)
             .cloned()
@@ -61,8 +69,8 @@ fn evaluate_operand(
             .current
             .iter()
             .find(|(name, _)| name.eq_ignore_ascii_case(field))
-            .map(|(_, value)| from_host_value(value.clone()))
-            .ok_or_else(|| format!("unknown field {database}.{field}")),
+            .ok_or_else(|| format!("unknown field {database}.{field}"))
+            .and_then(|(_, value)| from_host_value(value.clone())),
         syntax::Atom::Reserved(name) => {
             let argument = HostArgument {
                 name: None,
@@ -92,7 +100,7 @@ fn evaluate_operand(
                     HostValue::Color(red, green, blue) => Ok(Value::Color(red, green, blue)),
                     _ => Err(format!("reserved memory {name} must be a color")),
                 },
-                _ => Ok(from_host_value(value)),
+                _ => from_host_value(value),
             }
         }
         syntax::Atom::Builtin(name, arguments) => {
@@ -204,6 +212,9 @@ fn evaluate_builtin(
             let text = values[0].text();
             let width = usize::try_from(integer_value(&values[1], "Alinha width")?)
                 .map_err(|_| "Alinha width exceeds addressable size".to_owned())?;
+            if width > crate::MAX_ALLOCATION_ELEMENTS {
+                return Err("Alinha width exceeds the one-million-character limit".into());
+            }
             let direction = values[2].text();
             if !direction.eq_ignore_ascii_case("DIR") && !direction.eq_ignore_ascii_case("ESQ") {
                 return Err("Alinha direction must be DIR or ESQ".into());
@@ -430,8 +441,8 @@ fn calculate(left: &Value, operator: Arithmetic, right: &Value) -> Result<Value,
     let left = left.number()?;
     let right = right.number()?;
     let result = match operator {
-        Arithmetic::Add => left + right,
-        Arithmetic::Subtract => left - right,
+        Arithmetic::Add => decimal_sum(left, right, false).unwrap_or(left + right),
+        Arithmetic::Subtract => decimal_sum(left, right, true).unwrap_or(left - right),
         Arithmetic::Multiply => left * right,
         Arithmetic::Divide | Arithmetic::Remainder if right == 0.0 => {
             return Err("division by zero".into());
@@ -443,6 +454,35 @@ fn calculate(left: &Value, operator: Arithmetic, right: &Value) -> Result<Value,
         return Err("numeric result is out of range".into());
     }
     Ok(Value::Number(result))
+}
+
+// Use the shortest decimal forms for sums that fit in i128. Larger values keep
+// the existing floating-point behavior.
+fn decimal_sum(left: f64, right: f64, subtract: bool) -> Option<f64> {
+    if left.fract() == 0.0 && right.fract() == 0.0 {
+        return None;
+    }
+
+    fn parts(number: f64) -> Option<(i128, u32)> {
+        let text = number.to_string();
+        let (integer, fraction) = text.split_once('.').unwrap_or((&text, ""));
+        Some((
+            format!("{integer}{fraction}").parse().ok()?,
+            fraction.len() as u32,
+        ))
+    }
+
+    let (left, left_scale) = parts(left)?;
+    let (right, right_scale) = parts(right)?;
+    let scale = left_scale.max(right_scale);
+    let left = left.checked_mul(10_i128.checked_pow(scale - left_scale)?)?;
+    let right = right.checked_mul(10_i128.checked_pow(scale - right_scale)?)?;
+    let result = if subtract {
+        left.checked_sub(right)?
+    } else {
+        left.checked_add(right)?
+    };
+    format!("{result}e-{scale}").parse().ok()
 }
 
 fn check(

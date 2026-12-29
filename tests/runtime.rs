@@ -28,6 +28,7 @@ struct TestHost {
     opened_databases: Vec<(String, String, Vec<(String, usize)>)>,
     saved_database: Option<(String, String, Records)>,
     closed_database: Option<(String, String)>,
+    closed_databases: Vec<(String, String)>,
     database_saves: Vec<Records>,
     database_save_failures: usize,
 }
@@ -103,6 +104,7 @@ impl Host for TestHost {
 
     fn close_database(&mut self, directory: &str, file: &str) -> io::Result<()> {
         self.closed_database = Some((directory.into(), file.into()));
+        self.closed_databases.push((directory.into(), file.into()));
         Ok(())
     }
 }
@@ -1473,17 +1475,21 @@ fn date_and_time_functions_forward_to_the_host_as_text_values() {
 
 #[test]
 fn entre_is_not_guessed_without_a_documented_signature() {
-    let error = run_with_host(
-        "Memoria Resultado\nResultado = Entre(1, 2)",
-        &mut TestHost::default(),
-    )
-    .unwrap_err();
-
-    assert!(
-        error
-            .to_string()
-            .contains("Entre's signature is not defined")
-    );
+    for (source, line) in [
+        ("Memoria Resultado\nResultado = Entre(1, 2)", 2),
+        (
+            "Memoria Resultado\nBD Clientes \"dados\"\n\"Nome\", 20\nFimBD\nClientes.Nome = \"Ana\"\nResultado = Entre(Clientes.Nome)",
+            6,
+        ),
+    ] {
+        let error = run_with_host(source, &mut TestHost::default()).unwrap_err();
+        assert_eq!(error.line(), line);
+        assert!(
+            error
+                .to_string()
+                .contains("Entre's signature is not defined")
+        );
+    }
 }
 
 #[test]
@@ -1523,4 +1529,49 @@ fn database_commands_support_ordered_search_delete_and_compaction() {
         Some(&HostValue::Text("Ada".into()))
     );
     assert_eq!(host.closed_database.unwrap().1, "turma.LBA");
+}
+
+#[test]
+fn cleanup_closes_every_database_even_when_saving_fails() {
+    let mut host = TestHost {
+        database_save_failures: 2,
+        ..TestHost::default()
+    };
+    let result = run_with_host(
+        "BD A, \"data\"\nName, 5\nFimBD\nBD B, \"data\"\nName, 5\nFimBD\nAbreBD A, \"a\"\nAbreBD B, \"b\"\nFimPrograma",
+        &mut host,
+    );
+    assert!(result.is_err());
+    assert_eq!(host.closed_databases.len(), 2);
+}
+
+#[test]
+fn recursive_program_load_returns_an_error_without_exhausting_the_stack() {
+    const CHILD: &str = "POTOO_LOAD_RECURSION_TEST_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "recursive_program_load_returns_an_error_without_exhausting_the_stack",
+            ])
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "recursive loading terminated the host");
+        return;
+    }
+    std::thread::Builder::new()
+        .stack_size(512 * 1024)
+        .spawn(|| {
+            let mut host = TestHost {
+                loaded_program: Some(("self".into(), "CarregaPrograma \"self\"".into())),
+                ..TestHost::default()
+            };
+            let error = run_with_host("CarregaPrograma \"self\"", &mut host).unwrap_err();
+            assert!(error.to_string().contains("limite de aninhamento"));
+            assert_eq!(host.loaded_program_paths.len(), 63);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }

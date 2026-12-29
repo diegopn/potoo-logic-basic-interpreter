@@ -36,7 +36,7 @@ pub(super) fn execute(command: &Command, line: usize, state: &mut State<'_>) -> 
                     if name == "RETORNO" {
                         continue;
                     }
-                    memories.insert(name, from_host_memory(value));
+                    memories.insert(name, from_host_memory(value).map_err(error)?);
                 }
             }
         }

@@ -155,3 +155,60 @@ fn cli_loads_an_included_program_relative_to_the_main_file() {
     );
     assert_eq!(String::from_utf8(output.stdout).unwrap(), "7\nfim\n");
 }
+
+#[test]
+fn cli_resolves_named_colors_and_program_directory() {
+    let directory = ProgramDirectory::new();
+    let colors = [
+        ("Azul", "#0000FF"),
+        ("Vermelho", "#FF0000"),
+        ("Verde", "#00FF00"),
+        ("Amarelo", "#FFFF00"),
+        ("AzulClaro", "#8080FF"),
+        ("AzulEscuro", "#000080"),
+        ("VermelhoEscuro", "#800000"),
+        ("VerdeEscuro", "#008000"),
+        ("AmareloEscuro", "#808000"),
+        ("Preto", "#000000"),
+        ("Branco", "#FFFFFF"),
+    ];
+    let mut source = String::from("Memoria Cor, Pasta\n");
+    let mut expected = String::new();
+    for (name, value) in colors {
+        source.push_str(&format!("Cor = {name}\nEscreva Cor\n"));
+        expected.push_str(&format!("{value}\n"));
+    }
+    source.push_str("Pasta = PastaPrograma\nEscreva Pasta\nFimPrograma");
+    expected.push_str(&format!("{}\n", directory.0.display()));
+    let path = directory.write("colors.lbc", &source);
+
+    let output = run(&path, "");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+}
+
+#[test]
+fn cli_returns_the_local_date_and_time_as_text() {
+    let directory = ProgramDirectory::new();
+    let path = directory.write(
+        "clock.lbc",
+        "Memoria Hoje, Agora\nHoje = Data\nAgora = Hora\nEscreva Hoje, \" \", Agora\nFimPrograma",
+    );
+    let before = chrono::Local::now().date_naive();
+    let output = run(&path, "");
+    let after = chrono::Local::now().date_naive();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    let (date, time) = text.trim().split_once(' ').unwrap();
+    let date = chrono::NaiveDate::parse_from_str(date, "%d/%m/%Y").unwrap();
+    assert!(date == before || date == after);
+    chrono::NaiveTime::parse_from_str(time, "%H:%M:%S").unwrap();
+}
