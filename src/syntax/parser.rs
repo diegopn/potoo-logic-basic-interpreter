@@ -116,7 +116,9 @@ impl<'source> Parser<'_, 'source> {
                         _ if context == OperandContext::Output && !reserved(&upper) => {
                             Atom::OutputName(upper, name.into())
                         }
-                        _ if memories.contains(&upper) || self.dynamic_memories => Atom::Memory(upper),
+                        _ if memories.contains(&upper) || self.dynamic_memories => {
+                            Atom::Memory(upper)
+                        }
                         _ => return Err(format!("unsupported operand or unknown memory: {name}")),
                     }
                 }
@@ -290,6 +292,16 @@ impl<'source> Parser<'_, 'source> {
         }
     }
 
+    fn reject_signed_operand(&self) -> Result<(), String> {
+        if matches!(self.tokens.first(), Some(Token::Symbol("+" | "-"))) {
+            return Err(
+                "store the signed value in a memory first, for example X = -2 then Y = 3 + X"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+
     fn product(&mut self, memories: &HashSet<String>) -> Result<Product, String> {
         let first = self.operand(OperandContext::Assignment, memories)?;
         let mut rest = Vec::new();
@@ -301,6 +313,7 @@ impl<'source> Parser<'_, 'source> {
                 _ => break,
             };
             self.next();
+            self.reject_signed_operand()?;
             rest.push((
                 operator,
                 self.operand(OperandContext::Assignment, memories)?,
@@ -319,6 +332,7 @@ impl<'source> Parser<'_, 'source> {
                 _ => break,
             };
             self.next();
+            self.reject_signed_operand()?;
             rest.push((operator, self.product(memories)?));
         }
         Ok(Expression { first, rest })
@@ -340,6 +354,7 @@ impl<'source> Parser<'_, 'source> {
                 Some(Token::Symbol(">=")) => Comparison::GreaterOrEqual,
                 _ => return Err("expected a comparison operator in Se".into()),
             };
+            self.reject_signed_operand()?;
             let right = self.operand(OperandContext::Condition, memories)?;
             conjunction.push(Predicate {
                 left,
