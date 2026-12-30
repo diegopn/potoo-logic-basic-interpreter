@@ -46,8 +46,12 @@ impl Window {
         if rows == 0 || columns == 0 {
             return Err("Janela resolution must be positive".into());
         }
-        rows.checked_mul(columns)
+        let cells = rows
+            .checked_mul(columns)
             .ok_or_else(|| "Janela resolution exceeds addressable size".to_owned())?;
+        if cells > crate::MAX_ALLOCATION_ELEMENTS {
+            return Err("Janela resolution exceeds the one-million-cell limit".into());
+        }
         let mut resized = Vec::new();
         resized
             .try_reserve_exact(rows)

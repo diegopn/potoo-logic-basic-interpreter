@@ -74,17 +74,78 @@ pub fn run_with_host(source: &str, host: &mut dyn Host) -> Result<Option<Window>
     memories.insert("RETORNO".to_owned(), Value::Text(String::new()));
     let mut databases = HashMap::new();
     let last_line = program.last().map_or(1, |statement| statement.line);
-    let result = execute_program(&program, host, &mut window, &mut memories, &mut databases);
-    let cleanup = close_open_databases(&mut databases, host);
+    let mut tracked = InterruptTrackingHost { inner: host, interrupted: false };
+    let result = execute_program(&program, &mut tracked, &mut window, &mut memories, &mut databases);
+    let interrupted = tracked.interrupted;
+    let cleanup = close_open_databases(&mut databases, &mut tracked);
+    let cleanup_interrupted = tracked.interrupted;
     match result {
-        Err(error) => Err(error),
+        Err(mut error) => {
+            error.stopped |= interrupted;
+            Err(error)
+        },
         Ok(window_open) => {
             cleanup.map_err(|message| Error {
                 line: last_line,
                 message,
-                stopped: false,
+                stopped: cleanup_interrupted,
             })?;
             Ok(window_open.then_some(window))
         }
+    }
+}
+
+struct InterruptTrackingHost<'a> {
+    inner: &'a mut dyn Host,
+    interrupted: bool,
+}
+
+impl InterruptTrackingHost<'_> {
+    fn record<T>(&mut self, result: io::Result<T>) -> io::Result<T> {
+        self.interrupted |= result.as_ref().is_err_and(|error| error.kind() == io::ErrorKind::Interrupted);
+        result
+    }
+}
+
+impl Host for InterruptTrackingHost<'_> {
+    fn request(&mut self, request: Request<'_>) -> io::Result<Option<HostValue>> {
+        let result = self.inner.request(request);
+        self.record(result)
+    }
+    fn window_changed(&mut self, window: &Window) -> io::Result<()> {
+        let result = self.inner.window_changed(window);
+        self.record(result)
+    }
+    fn checkpoint(&mut self, line: usize) -> io::Result<()> {
+        let result = self.inner.checkpoint(line);
+        self.record(result)
+    }
+    fn checkpoint_source(&mut self, path: Option<&str>, line: usize) -> io::Result<()> {
+        let result = self.inner.checkpoint_source(path, line);
+        self.record(result)
+    }
+    fn save_memories(&mut self, path: &str, snapshot: &Snapshot) -> io::Result<()> {
+        let result = self.inner.save_memories(path, snapshot);
+        self.record(result)
+    }
+    fn load_memories(&mut self, path: &str) -> io::Result<Option<Snapshot>> {
+        let result = self.inner.load_memories(path);
+        self.record(result)
+    }
+    fn load_program(&mut self, path: &str) -> io::Result<String> {
+        let result = self.inner.load_program(path);
+        self.record(result)
+    }
+    fn open_database(&mut self, directory: &str, file: &str, fields: &[(String, usize)]) -> io::Result<Records> {
+        let result = self.inner.open_database(directory, file, fields);
+        self.record(result)
+    }
+    fn save_database(&mut self, directory: &str, file: &str, records: &Records) -> io::Result<()> {
+        let result = self.inner.save_database(directory, file, records);
+        self.record(result)
+    }
+    fn close_database(&mut self, directory: &str, file: &str) -> io::Result<()> {
+        let result = self.inner.close_database(directory, file);
+        self.record(result)
     }
 }

@@ -4,20 +4,27 @@ pub(in crate::implementation) fn close_open_databases(
     databases: &mut Databases,
     host: &mut dyn Host,
 ) -> Result<(), String> {
+    let mut first_error = None;
     for (name, table) in databases {
         let Some(file) = table.file.clone() else {
             continue;
         };
-        let records = table
-            .records
-            .as_ref()
-            .ok_or_else(|| format!("database {name} has a filename but is not open"))?;
-        host.save_database(&table.directory, &file, records)
-            .map_err(|cause| format!("database {name} save on close: {cause}"))?;
-        host.close_database(&table.directory, &file)
-            .map_err(|cause| format!("database {name} close: {cause}"))?;
-        table.file = None;
-        table.records = None;
+        let save = match table.records.as_ref() {
+            Some(records) => host
+                .save_database(&table.directory, &file, records)
+                .map_err(|cause| format!("database {name} save on close: {cause}")),
+            None => Err(format!("database {name} has a filename but is not open")),
+        };
+        let close = host
+            .close_database(&table.directory, &file)
+            .map_err(|cause| format!("database {name} close: {cause}"));
+        if close.is_ok() {
+            table.file = None;
+            table.records = None;
+        }
+        if first_error.is_none() {
+            first_error = save.err().or_else(|| close.err());
+        }
     }
-    Ok(())
+    first_error.map_or(Ok(()), Err)
 }

@@ -4,7 +4,7 @@
 
 Implements Logic Basic syntax metadata, parsing, evaluation, host operations and database persistence with explicit cleanup and record handling. This document describes the current local implementation and the boundaries future changes should preserve. The interpreter remains an independent Rust crate; IDE adapters and cross-interpreter orchestration belong outside this repository.
 
-- Package: `potoo-logic-basic-interpreter` `0.4.0`
+- Package: `potoo-logic-basic-interpreter` `0.5.0`
 - License: `GPL-3.0-or-later`
 - Repository: https://github.com/diegopn/potoo-logic-basic-interpreter
 - Executable target(s):
@@ -54,6 +54,26 @@ The paths below are the current Rust source inventory. Responsibility is grouped
 
 The library surface and its host traits are defined in `src/lib.rs` and the modules it re-exports. Prefer the existing parse/check/execute entry points and host abstractions when embedding the interpreter. Host implementations may provide input, output, files, graphics, time, randomness, modules or other services only where the current API exposes them. Avoid global process state and keep host effects observable and testable.
 
+## CLI graphical window
+
+The standalone CLI may open the Logic Basic window when a graphical environment is available, without requiring the IDE or another program. The original 7.0 manual describes the Windows window and does not specify standalone CLI behavior. This is a Potoo integration decision. The current CLI exposes a text grid; native graphical support remains to be implemented through the existing host interface.
+
+## Numeric Proximo tie rule
+
+For numeric keys at equal distance, `Procure ... Proximo` selects the larger value. For example, searching for 15 among 10 and 20 selects 20. The original manual does not specify ties. This is a Potoo decision. Preserve the behavior in regression tests.
+
+## Text Proximo index order
+
+For text keys, `Procure ... Proximo` selects the first record equal to or after the search key in index order. If the key is beyond the index, the current implementation returns the last available record. Searching for Bia among Ana and Zoe selects Zoe. The original manual does not define a text distance metric. This is a Potoo decision. Preserve the behavior in regression tests.
+
+## Separe visual character counting
+
+The approved behavior is to count each visible character with its combining marks as one unit. For `áb` with a separate accent, position 1 is `á` and position 2 is `b`. The original manual specifies one-based positions but does not define this Unicode case. The implementation currently counts Unicode scalar values. Update it and the regression tests to follow the approved behavior.
+
+## AbreBD filename syntax
+
+Accept the original filename-only form, `AbreBD "arquivo"`. If several database definitions are possible and the target cannot be identified, report an error before accessing files. Remove the additional named-database form. The original manual does not specify how to resolve ambiguity. The current implementation still accepts the additional form and must be updated with regression tests.
+
 ## Diagnostics and failure behavior
 
 - Syntax and analysis errors should identify the relevant source span or location where the current model supports it.
@@ -86,3 +106,9 @@ Use unit tests for local helpers and integration tests for language-visible beha
 - Keep parser, analyzer, runtime and CLI responsibilities distinct.
 - Keep the crate independently buildable with its declared dependencies; do not add a dependency for work already handled by the standard library without measured need.
 - Keep resource-heavy or nondeterministic host effects behind explicit interfaces and keep tests deterministic.
+
+## Signed operands after binary operators
+
+Potoo requires parentheses around a unary sign immediately following a binary expression operator. For example, use `3 + (-2)` in place of `3 + -2`. A sign at the start of an expression, including an assignment value or a function argument, remains valid where the language supports it. Languages without expression grouping can use a separate variable for the signed value.
+
+This is a Potoo policy where the original reference permits the unparenthesized form. Each interpreter owns its validation and diagnostic.

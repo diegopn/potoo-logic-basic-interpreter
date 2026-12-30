@@ -13,6 +13,14 @@ pub(super) fn execute(command: &Command, line: usize, state: &mut State<'_>) -> 
     match command {
         Command::Declare(names) => {
             for (name, size) in names {
+                if memories.contains_key(name) {
+                    continue;
+                }
+                if size.is_some_and(|size| size > crate::MAX_ALLOCATION_ELEMENTS) {
+                    return Err(error(format!(
+                        "array '{name}' exceeds the one-million-element limit"
+                    )));
+                }
                 let value = match size {
                     Some(size) => {
                         let mut values = Vec::new();
@@ -24,7 +32,7 @@ pub(super) fn execute(command: &Command, line: usize, state: &mut State<'_>) -> 
                     }
                     None => Value::Text(String::new()),
                 };
-                memories.insert(name.clone(), value);
+                memories.entry(name.clone()).or_insert(value);
             }
         }
         Command::Assign(name, expression) => {

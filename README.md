@@ -44,9 +44,9 @@ The available introductory manual mentions a database function named `Entre`, bu
 The compatibility target is the documented Logic Basic 7.0 command language in the primary reference above. The original manual describes a Windows-oriented BASIC programming language. A verified Logic Basic 7.0 runtime or original fixture is not available for differential testing, so undocumented behavior is not presented as confirmed parity.
 
 - `ReorganizaMemoria` compacts internal memory slots according to the manual. This interpreter addresses memories by name, and its snapshot API exposes named values rather than slot numbers; the command therefore has no observable effect through this language/API. The original allocator's internal behavior is unverified.
-- The manual documents zero-based matrix indices and empty contents for unset elements. Matrix allocation has no additional language-level element cap; it is constrained by address space and available memory, and reservation failures are reported at the source line.
+- The manual documents zero-based matrix indices and empty contents for unset elements. The local runtime limits each matrix to one million elements. Oversized allocations and failed reservations are reported at the source line.
 - `Separe` uses one-based Unicode scalar positions. The manual gives character-based examples but does not define Unicode normalization, grapheme clusters, or legacy encodings.
-- The text grid is 27 by 79 cells by default, as documented. Configured dimensions are limited by address-space overflow and available memory, with failed reservations reported as errors. In this implementation `Escreva` advances one row after each command, clips text at the right edge without wrapping, and reports the resulting cursor through `Host`; the manual does not specify those boundary details, so they have not been compared with the original runtime.
+- The text grid is 27 by 79 cells by default, as documented. Configured dimensions are limited to one million cells. Failed reservations are reported as errors. In this implementation `Escreva` advances one row after each command, clips text at the right edge without wrapping, and reports the resulting cursor through `Host`; the manual does not specify those boundary details, so they have not been compared with the original runtime.
 - `Aleatorio` returns an integer in the inclusive range from zero to its argument. The CLI accepts integer maxima through `2^53 - 1` and uses a time/process-seeded generator without a seed command; the original sequence and seeding behavior are not documented. An embedding host can supply deterministic values for tests.
 - Recursive routines use an explicit return stack with no fixed language-level depth limit. The manual confirms recursion but does not specify a maximum depth.
 - The manual confirms the `.LBA` extension and how `AbreBD` chooses a filename, but does not describe its bytes or record encoding. Hosts receive logical records; physical `.LBA` interoperability is unverified.
@@ -94,7 +94,15 @@ The runner reads UTF-8 source files, sends text prompts to standard error, reads
 potoo-logic-basic --help
 ```
 
-`CarregaPrograma` resolves relative paths from the main source file's directory and adds the `.lbc` extension when a path has no extension. The CLI provides console input, messages, key waits, timed waits, random numbers, and program loading. Interactive windows, menus, buttons, graphics, multimedia, printing, persistent memories, and database storage require an embedding host; those operations report an error when unavailable in the CLI.
+`CarregaPrograma` resolves relative paths from the main source file's directory and adds the `.lbc` extension when a path has no extension. The CLI provides console input, messages, key waits, timed waits, random numbers, program loading, the program directory, named colors, and the local date and time. The CLI also saves and loads memories and logical databases. Interactive windows, menus, buttons, graphics, multimedia, and printing require a graphical host and report an error in the CLI.
+
+The CLI formats `Data` as `dd/mm/yyyy` and `Hora` as `HH:MM:SS`. Its named colors use the following local RGB palette. The Logic Basic 7.0 manual lists the names but does not specify their numeric values or the date and time formats, so exact compatibility remains unverified.
+
+`Azul` 0000FF, `Vermelho` FF0000, `Verde` 00FF00, `Amarelo` FFFF00, `AzulClaro` 8080FF, `AzulEscuro` 000080, `VermelhoEscuro` 800000, `VerdeEscuro` 008000, `AmareloEscuro` 808000, `Preto` 000000, `Branco` FFFFFF.
+
+Other environment-dependent reserved memories require a host. Embedding hosts continue to supply their own color, date, and time values.
+
+CLI storage paths are relative to the main source file's directory unless absolute. `GravaMemoria` and `CarregaMemoria` use the path as written. `AbreBD` adds `.LBA` when omitted. The CLI stores versioned JSON and refuses to replace unrecognized or damaged files. It does not read or write native Logic Basic memory or database files. Each storage file is limited to 256 MiB. Separate processes must not write the same file concurrently.
 
 ## Install a prebuilt runner
 
@@ -227,7 +235,7 @@ FimPrograma
 
 For IDE integration, implement the public `Host` trait and call `run_with_host(source, &mut host)`. Host requests are typed operations carrying ordered arguments, block rows, and the current `Window`. Implement only the capabilities available in the embedding application. The trait also provides callbacks for text-grid changes and execution checkpoints, plus methods for memory snapshots, loaded programs, and logical database records. Unsupported capabilities return source-located execution errors. `FimJanela` returns `None`; normal completion and `FimPrograma` return the final window.
 
-Visual, media, printing, memory snapshot, and database storage operations are sent to the embedding host as typed requests. The CLI focuses on text input and output; physical `.LBA` database file compatibility is not claimed.
+Visual, media, and printing operations use typed host requests. Memory snapshots and logical database records use the host storage methods. Native `.LBA` database file compatibility is not claimed.
 
 ## License
 
@@ -254,3 +262,7 @@ No Figshare DOI is assigned for this project. Use the repository's [main branch]
 Suggested reference (ABNT NBR 6023:2018):
 
 > NASCIMENTO, Diego Pereira do. *Logic Basic Interpreter*. 2026. Programa de computador. Disponível em: https://github.com/diegopn/potoo-logic-basic-interpreter/tree/main. Acesso em: 3 dez. 2026.
+
+Nested CarregaPrograma executions use explicit frames and are limited to 64 active programs. Exceeding the limit reports an error.
+
+Alinha fields are limited to one million characters. These per-allocation limits do not bound total process memory or host allocations.

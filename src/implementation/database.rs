@@ -9,20 +9,12 @@ fn execute_database(
         .first()
         .ok_or_else(|| format!("{operation:?} requires a database name or file name"))?;
     let name = if operation == Operation::DatabaseOpen && arguments.len() == 1 {
-        let requested_file = first.text();
-        let file_key = database_name_from_file(&requested_file);
-        if databases.contains_key(&file_key) {
-            file_key
-        } else if databases.len() == 1 {
-            databases
-                .keys()
-                .next()
-                .expect("the sole database remains registered")
-                .clone()
-        } else {
-            return Err(format!(
-                "AbreBD file {requested_file} does not identify one of the declared databases"
-            ));
+        match databases.len() {
+            0 => return Err("AbreBD requires a declared database".into()),
+            1 => databases.keys().next().expect("one database is registered").clone(),
+            _ => return Err(
+                "AbreBD with multiple definitions requires a database name and file, for example AbreBD Clientes, \"janeiro\"".into()
+            ),
         }
     } else {
         first.text().to_ascii_uppercase()
@@ -72,15 +64,19 @@ fn execute_database(
                     .clone()
                     .ok_or_else(|| format!("database {name} is not open"))?,
             );
-            host.save_database(&directory, &file, &records)
-                .map_err(|cause| format!("FechaBD save: {cause}"))?;
-            host.close_database(&directory, &file)
-                .map_err(|cause| format!("FechaBD: {cause}"))?;
+            let save = host.save_database(&directory, &file, &records)
+                .map_err(|cause| format!("FechaBD save: {cause}"));
+            let close = host.close_database(&directory, &file)
+                .map_err(|cause| format!("FechaBD: {cause}"));
+            if close.is_err() {
+                return save.and(close);
+            }
             let table = databases
                 .get_mut(&name)
                 .expect("database remains registered while closing");
             table.file = None;
             table.records = None;
+            save?;
         }
         Operation::DatabaseAppend => {
             let (directory, file, records) = {
@@ -234,18 +230,6 @@ fn execute_database(
     Ok(())
 }
 
-fn database_name_from_file(file: &str) -> String {
-    let basename = file
-        .rsplit(|character| character == '/' || character == '\\')
-        .next()
-        .unwrap_or(file)
-        .to_ascii_uppercase();
-    basename
-        .strip_suffix(".LBA")
-        .unwrap_or(&basename)
-        .to_owned()
-}
-
 fn database_view(table: &Database) -> Vec<usize> {
     let Some(records) = table.records.as_ref() else {
         return Vec::new();
@@ -366,6 +350,49 @@ fn find_database_record(table: &Database, mode: &str, search: &[Value]) -> Resul
         "PRIMEIRO" => Ok(matches.first().map_or(-1.0, |position| *position as f64)),
         "ULTIMO" => Ok(matches.last().map_or(-1.0, |position| *position as f64)),
         "PROXIMO" => {
+            if let Some(Value::Number(target)) = search.last() {
+                let prefix = &search[..search.len() - 1];
+                let field = &fields[prefix.len()];
+                let nearest = view
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(position, physical)| {
+                        let row = records[*physical].as_ref()?;
+                        if !prefix.iter().enumerate().all(|(index, value)| {
+                            let field = &fields[index];
+                            let actual = row
+                                .iter()
+                                .find(|(name, _)| name.eq_ignore_ascii_case(field))
+                                .map(|(_, value)| value);
+                            compare_database_values(actual, Some(&to_host_value(value.clone())))
+                                == Ordering::Equal
+                        }) {
+                            return None;
+                        }
+                        let HostValue::Number(value) = row
+                            .iter()
+                            .find(|(name, _)| name.eq_ignore_ascii_case(field))
+                            .map(|(_, value)| value)?
+                        else {
+                            return None;
+                        };
+                        value.is_finite().then_some((
+                            position,
+                            (value - target).abs(),
+                            (value / 2.0 - target / 2.0).abs(),
+                            value < target,
+                        ))
+                    })
+                    .min_by(|left, right| {
+                        left.1
+                            .total_cmp(&right.1)
+                            .then_with(|| left.2.total_cmp(&right.2))
+                            .then_with(|| left.3.cmp(&right.3))
+                    });
+                if let Some((position, ..)) = nearest {
+                    return Ok(position as f64);
+                }
+            }
             let record = view
                 .iter()
                 .enumerate()
@@ -386,7 +413,11 @@ fn find_database_record(table: &Database, mode: &str, search: &[Value]) -> Resul
                         .unwrap_or(Ordering::Equal);
                     (ordering != Ordering::Less).then_some(position)
                 })
-                .next();
+                .next()
+                .or_else(|| {
+                    view.iter()
+                        .rposition(|physical| records[*physical].is_some())
+                });
             Ok(record.map_or(-1.0, |position| position as f64))
         }
         _ => Err("Procure expects Primeiro, Ultimo, or Proximo".into()),
@@ -410,21 +441,23 @@ fn to_host_value(value: Value) -> HostValue {
     }
 }
 
-fn from_host_value(value: HostValue) -> Value {
-    match value {
-        HostValue::Text(text) => Value::Text(text),
-        HostValue::Object(key) => Value::Object(key),
-        HostValue::Sound(key) => Value::Sound(key),
-        HostValue::Number(number) => Value::Number(number),
-        HostValue::Logic(value) => Value::Logic(value),
-        HostValue::Color(r, g, b) => Value::Color(r, g, b),
-        HostValue::Array(values) => Value::Array(
-            values
-                .into_iter()
-                .map(|value| value.map(from_host_value))
-                .collect(),
-        ),
+fn from_host_value(value: HostValue) -> Result<Value, String> {
+    fn convert(value: HostValue, depth: usize) -> Result<Value, String> {
+        if depth > 64 { return Err("host value nesting exceeds limit".into()); }
+        Ok(match value {
+            HostValue::Text(text) => Value::Text(text),
+            HostValue::Object(key) => Value::Object(key),
+            HostValue::Sound(key) => Value::Sound(key),
+            HostValue::Number(number) if number.is_finite() => Value::Number(number),
+            HostValue::Number(_) => return Err("host number must be finite".into()),
+            HostValue::Logic(value) => Value::Logic(value),
+            HostValue::Color(r, g, b) => Value::Color(r, g, b),
+            HostValue::Array(values) => Value::Array(values.into_iter()
+                .map(|value| value.map(|value| convert(value, depth + 1)).transpose())
+                .collect::<Result<_, _>>()?),
+        })
     }
+    convert(value, 0)
 }
 
 fn to_host_memory(value: Value) -> HostMemory {
@@ -439,14 +472,9 @@ fn to_host_memory(value: Value) -> HostMemory {
     }
 }
 
-fn from_host_memory(value: HostMemory) -> Value {
+fn from_host_memory(value: HostMemory) -> Result<Value, String> {
     match value {
-        HostMemory::Array(values) => Value::Array(
-            values
-                .into_iter()
-                .map(|value| value.map(from_host_value))
-                .collect(),
-        ),
+        HostMemory::Array(values) => from_host_value(HostValue::Array(values)),
         HostMemory::Scalar(value) => from_host_value(value),
     }
 }

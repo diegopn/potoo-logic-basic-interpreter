@@ -68,7 +68,12 @@ pub(super) fn execute(command: &Command, line: usize, state: &mut State<'_>) -> 
                 })
                 .map_err(|cause| Error::from_io(line, &format!("{operation:?}"), cause))?
                 .ok_or_else(|| error(format!("{operation:?} did not return a value")))?;
-            set_memory(memories, destination, from_host_value(value)).map_err(error)?;
+            set_memory(
+                memories,
+                destination,
+                from_host_value(value).map_err(error)?,
+            )
+            .map_err(error)?;
         }
         Command::HostBlock(operation, header, rows) => {
             let arguments: Vec<_> = header
@@ -193,14 +198,15 @@ pub(super) fn execute(command: &Command, line: usize, state: &mut State<'_>) -> 
                     rows: &rows,
                     window: &window,
                 })
-                .map_err(|cause| error(format!("{operation:?}: {cause}")))?;
+                .map_err(|cause| Error::from_io(line, &format!("{operation:?}"), cause))?;
             if *operation == Operation::Menu {
                 let Some(HostValue::Text(selected)) = response else {
                     return Err(error("Menu did not return the selected text".into()));
                 };
                 set_memory(memories, "RETORNO", Value::Text(selected)).map_err(error)?;
             } else if let Some(value) = response {
-                set_memory(memories, "RETORNO", from_host_value(value)).map_err(error)?;
+                set_memory(memories, "RETORNO", from_host_value(value).map_err(error)?)
+                    .map_err(error)?;
             }
         }
         Command::CreateResources(operation, resources) => {

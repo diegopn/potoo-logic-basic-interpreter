@@ -53,7 +53,7 @@ pub(crate) enum Value {
 impl Value {
     pub(crate) fn number(&self) -> Result<f64, String> {
         match self {
-            Self::Number(number) => Ok(*number),
+            Self::Number(number) if number.is_finite() => Ok(*number),
             _ => Err("expected a numeric value".into()),
         }
     }
@@ -82,6 +82,7 @@ impl Value {
 pub(crate) enum Atom {
     Literal(Value),
     Memory(String),
+    OutputName(String, String),
     IndexedMemory(String, Box<Expression>),
     DatabaseField(String, String),
     Reserved(String),
