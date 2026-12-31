@@ -4,7 +4,7 @@
 
 Implements Logic Basic syntax metadata, parsing, evaluation, host operations and database persistence with explicit cleanup and record handling. This document describes the current local implementation and the boundaries future changes should preserve. The interpreter remains an independent Rust crate; IDE adapters and cross-interpreter orchestration belong outside this repository.
 
-- Package: `potoo-logic-basic-interpreter` `0.6.0`
+- Package: `potoo-logic-basic-interpreter` `0.7.0`
 - License: `GPL-3.0-or-later`
 - Repository: https://github.com/diegopn/potoo-logic-basic-interpreter
 - Executable target(s):
