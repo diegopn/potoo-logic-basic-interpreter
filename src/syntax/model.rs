@@ -61,7 +61,13 @@ impl Value {
     pub(crate) fn text(&self) -> String {
         match self {
             Self::Text(text) => text.clone(),
-            Self::Number(number) => number.to_string().replace('.', ","),
+            Self::Number(number) => {
+                let mut text = number.to_string();
+                if let Some(decimal) = text.find('.') {
+                    text.replace_range(decimal..=decimal, ",");
+                }
+                text
+            },
             Self::Logic(true) => "SIM".into(),
             Self::Logic(false) => "NAO".into(),
             Self::Object(key) | Self::Sound(key) => key.clone(),
@@ -132,3 +138,15 @@ pub(crate) struct Predicate {
 
 // Disjunction of conjunctions, with E binding more tightly than OU.
 pub(crate) type Condition = Vec<Vec<Predicate>>;
+
+#[cfg(test)]
+mod number_text_tests {
+    use super::Value;
+
+    #[test]
+    fn decimal_separator_matches_the_display_format() {
+        for number in [0.0, -0.0, 123.5, -0.0125, 1e-20, 1e30] {
+            assert_eq!(Value::Number(number).text(), number.to_string().replace('.', ","));
+        }
+    }
+}
