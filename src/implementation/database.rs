@@ -50,6 +50,7 @@ fn execute_database(
                 .expect("database remains registered while opening");
             table.file = Some(file);
             table.records = Some(records);
+            table.view = Default::default();
             table.current = blank_record(&table.fields);
         }
         Operation::DatabaseClose => {
@@ -76,6 +77,7 @@ fn execute_database(
                 .expect("database remains registered while closing");
             table.file = None;
             table.records = None;
+            table.view = Default::default();
             save?;
         }
         Operation::DatabaseAppend => {
@@ -101,6 +103,7 @@ fn execute_database(
                 .get_mut(&name)
                 .expect("database remains registered after appending");
             table.records = Some(records);
+            table.view = Default::default();
             table.current = blank_record(&table.fields);
         }
         Operation::DatabaseRead => {
@@ -163,10 +166,11 @@ fn execute_database(
             };
             host.save_database(&directory, &file, &records)
                 .map_err(|cause| format!("ExcluiRegistro: {cause}"))?;
-            databases
+            let table = databases
                 .get_mut(&name)
-                .expect("database remains registered after deleting")
-                .records = Some(records);
+                .expect("database remains registered after deleting");
+            table.records = Some(records);
+            table.view = Default::default();
         }
         Operation::DatabaseOrder => {
             let order = arguments
@@ -185,6 +189,7 @@ fn execute_database(
                 .is_some_and(|field| field.eq_ignore_ascii_case("SEQUENCIAL"))
             {
                 table.order = None;
+                table.view = Default::default();
             } else if order.is_empty() {
                 return Err("OrdemBD requires at least one field or Sequencial".into());
             } else {
@@ -198,6 +203,7 @@ fn execute_database(
                     }
                 }
                 table.order = Some(order);
+                table.view = Default::default();
             }
         }
         Operation::DatabaseCompact => {
@@ -219,10 +225,11 @@ fn execute_database(
             };
             host.save_database(&directory, &file, &records)
                 .map_err(|cause| format!("LimpaBD: {cause}"))?;
-            databases
+            let table = databases
                 .get_mut(&name)
-                .expect("database remains registered after compacting")
-                .records = Some(records);
+                .expect("database remains registered after compacting");
+            table.records = Some(records);
+            table.view = Default::default();
         }
         _ => return Err(format!("unsupported database operation {operation:?}")),
     }
@@ -230,20 +237,22 @@ fn execute_database(
     Ok(())
 }
 
-fn database_view(table: &Database) -> Vec<usize> {
-    let Some(records) = table.records.as_ref() else {
-        return Vec::new();
-    };
-    let mut positions: Vec<_> = (0..records.len()).collect();
-    if let Some(fields) = &table.order {
-        positions.sort_by(|left, right| match (&records[*left], &records[*right]) {
-            (Some(left), Some(right)) => compare_records(left, right, fields),
-            (Some(_), None) => Ordering::Less,
-            (None, Some(_)) => Ordering::Greater,
-            (None, None) => Ordering::Equal,
-        });
-    }
-    positions
+fn database_view(table: &Database) -> &[usize] {
+    table.view.get_or_init(|| {
+        let Some(records) = table.records.as_ref() else {
+            return Vec::new();
+        };
+        let mut positions: Vec<_> = (0..records.len()).collect();
+        if let Some(fields) = &table.order {
+            positions.sort_by(|left, right| match (&records[*left], &records[*right]) {
+                (Some(left), Some(right)) => compare_records(left, right, fields),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            });
+        }
+        positions
+    })
 }
 
 fn compare_records(left: &Record, right: &Record, fields: &[String]) -> Ordering {

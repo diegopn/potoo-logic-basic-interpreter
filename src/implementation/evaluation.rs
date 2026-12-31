@@ -180,7 +180,7 @@ fn evaluate_builtin(
             if !(2..=3).contains(&values.len()) {
                 return Err("Separe expects text, start position, and optional length".into());
             }
-            let text = values[0].text();
+            let text = value_text(&values[0]);
             let start = integer_value(&values[1], "Separe start")?;
             if start < 1 {
                 return Err("Separe positions start at 1".into());
@@ -209,26 +209,25 @@ fn evaluate_builtin(
             if values.len() != 3 {
                 return Err("Alinha expects text, field width, and DIR or ESQ".into());
             }
-            let text = values[0].text();
+            let text = value_text(&values[0]);
             let width = usize::try_from(integer_value(&values[1], "Alinha width")?)
                 .map_err(|_| "Alinha width exceeds addressable size".to_owned())?;
             if width > crate::MAX_ALLOCATION_ELEMENTS {
                 return Err("Alinha width exceeds the one-million-character limit".into());
             }
-            let direction = values[2].text();
+            let direction = value_text(&values[2]);
             if !direction.eq_ignore_ascii_case("DIR") && !direction.eq_ignore_ascii_case("ESQ") {
                 return Err("Alinha direction must be DIR or ESQ".into());
             }
-            let mut content = String::new();
+            let mut characters = 0;
+            let mut bytes = 0usize;
             for character in text.chars().take(width) {
-                content
-                    .try_reserve(character.len_utf8())
-                    .map_err(|cause| format!("Alinha cannot allocate text: {cause}"))?;
-                content.push(character);
+                characters += 1;
+                bytes += character.len_utf8();
             }
-            let padding = width.saturating_sub(content.chars().count());
-            let total_bytes = content
-                .len()
+            let content = &text[..bytes];
+            let padding = width - characters;
+            let total_bytes = bytes
                 .checked_add(padding)
                 .ok_or_else(|| "Alinha output exceeds addressable size".to_owned())?;
             let mut aligned = String::new();
@@ -237,9 +236,9 @@ fn evaluate_builtin(
                 .map_err(|cause| format!("Alinha cannot allocate output: {cause}"))?;
             if direction.eq_ignore_ascii_case("DIR") {
                 aligned.extend(std::iter::repeat_n(' ', padding));
-                aligned.push_str(&content);
+                aligned.push_str(content);
             } else {
-                aligned.push_str(&content);
+                aligned.push_str(content);
                 aligned.extend(std::iter::repeat_n(' ', padding));
             }
             Ok(Value::Text(aligned))
@@ -254,14 +253,15 @@ fn evaluate_builtin(
             if values.len() != 3 {
                 return Err("RGB expects three color components".into());
             }
-            let components = values
-                .iter()
-                .map(|value| {
-                    let value = integer_value(value, "RGB component")?;
-                    u8::try_from(value).map_err(|_| "RGB components must be from 0 to 255".into())
-                })
-                .collect::<Result<Vec<_>, String>>()?;
-            Ok(Value::Color(components[0], components[1], components[2]))
+            let component = |value| {
+                let value = integer_value(value, "RGB component")?;
+                u8::try_from(value).map_err(|_| "RGB components must be from 0 to 255".to_owned())
+            };
+            Ok(Value::Color(
+                component(&values[0])?,
+                component(&values[1])?,
+                component(&values[2])?,
+            ))
         }
         "TOTALREGISTROS" => {
             if values.len() != 1 {
@@ -463,13 +463,21 @@ fn decimal_sum(left: f64, right: f64, subtract: bool) -> Option<f64> {
         return None;
     }
 
+    // The longest ordinary decimal representation of a finite f64 fits here.
+    fn formatted<'a>(buffer: &'a mut [u8; 384], args: fmt::Arguments<'_>) -> Option<&'a str> {
+        let mut cursor = io::Cursor::new(&mut buffer[..]);
+        io::Write::write_fmt(&mut cursor, args).ok()?;
+        let length = cursor.position() as usize;
+        std::str::from_utf8(&buffer[..length]).ok()
+    }
+
     fn parts(number: f64) -> Option<(i128, u32)> {
-        let text = number.to_string();
-        let (integer, fraction) = text.split_once('.').unwrap_or((&text, ""));
-        Some((
-            format!("{integer}{fraction}").parse().ok()?,
-            fraction.len() as u32,
-        ))
+        let mut number_buffer = [0; 384];
+        let text = formatted(&mut number_buffer, format_args!("{number}"))?;
+        let (integer, fraction) = text.split_once('.').unwrap_or((text, ""));
+        let mut coefficient_buffer = [0; 384];
+        let coefficient = formatted(&mut coefficient_buffer, format_args!("{integer}{fraction}"))?;
+        Some((coefficient.parse().ok()?, fraction.len() as u32))
     }
 
     let (left, left_scale) = parts(left)?;
@@ -482,7 +490,10 @@ fn decimal_sum(left: f64, right: f64, subtract: bool) -> Option<f64> {
     } else {
         left.checked_add(right)?
     };
-    format!("{result}e-{scale}").parse().ok()
+    let mut result_buffer = [0; 384];
+    formatted(&mut result_buffer, format_args!("{result}e-{scale}"))?
+        .parse()
+        .ok()
 }
 
 fn check(

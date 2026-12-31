@@ -21,6 +21,7 @@ pub(in crate::implementation) fn close_open_databases(
         if close.is_ok() {
             table.file = None;
             table.records = None;
+            table.view = Default::default();
         }
         if first_error.is_none() {
             first_error = save.err().or_else(|| close.err());

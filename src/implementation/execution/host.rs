@@ -186,6 +186,7 @@ pub(super) fn execute(command: &Command, line: usize, state: &mut State<'_>) -> 
                         file: None,
                         records: None,
                         order: None,
+                        view: Default::default(),
                         current,
                     },
                 );

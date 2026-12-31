@@ -52,6 +52,14 @@ fn large_and_nearby_decimals_are_not_compared_with_a_tolerance() {
 #[test]
 fn subtraction_preserves_the_difference_between_nearby_decimals() {
     assert_eq!(
+        output("Memoria X\nX = 0,00000000000000004 + 0,3\nEscreva X\nFimPrograma"),
+        "0,30000000000000004"
+    );
+}
+
+#[test]
+fn decimal_addition_keeps_long_fractional_digits() {
+    assert_eq!(
         output("Memoria X\nX = 0,30000000000000004 - 0,3\nEscreva X\nFimPrograma"),
         "0,00000000000000004"
     );

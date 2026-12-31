@@ -1575,3 +1575,15 @@ fn recursive_program_load_returns_an_error_without_exhausting_the_stack() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn alignment_counts_characters_and_preserves_utf8() {
+    let window = run(
+        "Memoria A, B, C\nA = Alinha \"é🙂x\", 2, DIR\nB = Alinha \"é\", 3, ESQ\nC = Alinha \"abc\", 0, DIR\nEscreva A, \"|\", B, \"|\", C, \"|\"\nFimPrograma",
+        |_, _| unreachable!("program does not request input"),
+    )
+    .unwrap()
+    .unwrap();
+
+    assert_eq!(cell_text(&window, 0, 79), "é🙂|é  ||");
+}

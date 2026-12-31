@@ -4,6 +4,7 @@ struct Database {
     file: Option<String>,
     records: Option<Records>,
     order: Option<Vec<String>>,
+    view: std::cell::OnceCell<Vec<usize>>,
     current: Record,
 }
 
